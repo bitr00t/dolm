@@ -1,0 +1,15 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/dolm-core",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT"
+repository = "https://github.com/bitr00t/dolm"
+
+[workspace.dependencies]
+dolm-core = { path = "crates/dolm-core" }
