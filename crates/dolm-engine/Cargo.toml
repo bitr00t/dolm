@@ -1,0 +1,16 @@
+[package]
+name = "dolm-engine"
+description = "The inference engine behind dolm: a trait and a mock."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+dolm-core.workspace = true
+dolm-models.workspace = true
+thiserror = "2.0.21"
+
+[dev-dependencies]
+proptest = "1.12.0"

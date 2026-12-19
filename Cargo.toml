@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/dolm-core",
+    "crates/dolm-engine",
     "crates/dolm-models",
 ]
 
@@ -14,4 +15,5 @@ repository = "https://github.com/bitr00t/dolm"
 
 [workspace.dependencies]
 dolm-core = { path = "crates/dolm-core" }
+dolm-engine = { path = "crates/dolm-engine", default-features = false }
 dolm-models = { path = "crates/dolm-models" }
