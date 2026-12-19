@@ -4,8 +4,10 @@ version = "0.1.0"
 description = "Evaluation and fixture tooling for dolm. Never part of the app."
 requires-python = ">=3.12"
 dependencies = [
+    "gguf>=0.19.0",
     "huggingface-hub>=1.0",
     "jinja2>=3.1.6",
+    "numpy>=2.2",
 ]
 
 [tool.uv]
