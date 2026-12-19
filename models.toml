@@ -18,6 +18,8 @@ params = "4B"
 license = "Gemma Terms of Use"
 source = "https://huggingface.co/google/translategemma-4b-it"
 provenance = "local-build"
+size = 4130417472
+sha256 = "15ea406103773aaf2d87c0734ee2e2728ae631deedcbdde67d5073ad749916e9"
 
 [[model]]
 id = "translategemma-12b-q4_k_m"
