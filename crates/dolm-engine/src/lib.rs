@@ -1,8 +1,13 @@
 //! The inference engine behind dolm.
 //!
 //! Everything above this crate talks to the [`Engine`] trait and nothing else.
-//! For now there's one implementation, [`MockEngine`], which is
-//! deterministic and needs no model. The llama.cpp backend comes next.
+//! There are two implementations:
+//!
+//! - [`LlamaEngine`] runs a GGUF model through llama.cpp in this process. No
+//!   server, no port, no second process. It's behind the `llama` feature (on by
+//!   default) and uses the GPU when the `cuda` feature is on.
+//! - [`MockEngine`] is deterministic and needs no model. CI and the UI tests
+//!   run against it.
 //!
 //! An engine streams the translation as it's generated: each call to the sink
 //! gets the next piece of text, always valid UTF-8. The finished text comes
@@ -13,10 +18,16 @@ mod mock;
 mod stats;
 mod utf8;
 
+#[cfg(feature = "llama")]
+mod llama;
+
 pub use cancel::CancelToken;
 pub use mock::MockEngine;
 pub use stats::Stats;
 pub use utf8::Utf8Stream;
+
+#[cfg(feature = "llama")]
+pub use llama::{EngineConfig, LlamaEngine, LoadInfo, ModelInfo, inspect};
 
 use dolm_core::{LangPair, SecretText};
 use dolm_models::PromptError;
