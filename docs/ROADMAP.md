@@ -193,6 +193,11 @@ names, inside a model that Google tuned for about 2K tokens of input.
   before translation and come back afterwards. When a translation drops or duplicates
   a placeholder, the pipeline notices, retries the segment once without
   masking, and flags it.
+- Strings that spell one of the model's control tokens (`<end_of_turn>`,
+  `<|extra_0|>`) get masked the same way. In Phase 0 TranslateGemma stopped
+  right after such a string and silently dropped the rest of the input. A
+  segment whose translation comes out far shorter than its source gets flagged
+  too.
 - Structure preservation for plain text and Markdown: headings, lists, emphasis,
   tables and code blocks survive the round trip.
 - Optional preceding-segment context for model families that support it (Hy-MT2

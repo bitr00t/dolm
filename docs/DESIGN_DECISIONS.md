@@ -213,3 +213,26 @@ The workspace uses edition 2024 and declares Rust 1.88, the oldest compiler
 that builds the current dependency versions (`sha2` 0.11 and `proptest` 1.12
 need it). `cargo +1.88 check --workspace --all-targets` passed when this was
 written.
+
+### Hy-MT2's `$` is real
+
+`dolm models inspect` on `Hy-MT2-7B-Q4_K_M.gguf` shows the declared EOS as
+token 3, `"$"`, and EOT as token 127960, `<|eos|>`. So the report was right, and
+`trust_model_eog` stays off for Hy-MT2. Nothing in Phase 0 translated a dollar
+amount, though. Phase 1 adds sentences with `$` to the test set so the stop
+logic gets exercised on the real model and not just reasoned about.
+
+### Control-token strings in the input get masked
+
+Part-wise tokenization did its job on the reference machine: a text that spells
+`<end_of_turn>` and `<start_of_turn>model` reached both models as plain text,
+and neither answered the injected instruction. TranslateGemma still failed in a
+different way. It translated the first sentence, emitted a real `<end_of_turn>`
+and stopped, and dolm reported a normal stop. Two of three sentences vanished
+without a warning.
+
+The tokenizer can't fix that. The model sees the characters and imitates them.
+So Phase 2's placeholder masking also covers strings that spell one of the
+family's control tokens, and the pipeline flags a segment whose translation is
+much shorter than its source. Hy-MT2 translated the same input in full and kept
+the markup verbatim, which makes it a useful comparison in Phase 1.

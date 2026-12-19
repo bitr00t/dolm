@@ -52,4 +52,4 @@ When dolm translates a text, that text and its translation:
 | No plaintext on disk | The CLI writes nothing but the verification stamps, which contain hashes. Not yet tested. |
 | No plaintext in logs | `SecretText` hides its content from `Debug` and has no `Display`. llama.cpp's own logs are off by default. Not yet tested. |
 | Verified model | `dolm models import` and the load-time stamp check. Tested in `dolm-models` and the CLI tests. |
-| No prompt injection through control tokens | Part-wise tokenization. Tested against a real GGUF vocabulary. |
+| No prompt injection through control tokens | Part-wise tokenization. Tested against a real GGUF vocabulary, and checked by hand on both real models: neither followed the injected instruction. TranslateGemma did stop early after the spelled-out `<end_of_turn>` and dropped the rest of the text. Phase 2 masks such strings. |
