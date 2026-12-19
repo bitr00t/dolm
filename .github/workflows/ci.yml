@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+  # Fail on warnings in CI only, so a new compiler release can't break a local build.
+  RUSTFLAGS: -D warnings
+
+jobs:
+  test:
+    name: fmt, clippy, test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: astral-sh/setup-uv@v10
+
+      - name: Formatting
+        run: cargo fmt --check
+
+      # The default build compiles llama.cpp for the CPU. That takes a few
+      # minutes on a cold cache and proves the backend still builds.
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets
+
+      - name: Clippy without the llama.cpp backend
+        run: cargo clippy -p dolm-cli --no-default-features --all-targets
+
+      - name: Build the tiny test model
+        working-directory: lab
+        run: uv run make_tiny_model.py ../target/tiny.gguf
+
+      - name: Tests
+        run: cargo test --workspace
+        env:
+          DOLM_TINY_MODEL: ${{ github.workspace }}/target/tiny.gguf
