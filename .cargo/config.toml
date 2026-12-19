@@ -1,0 +1,5 @@
+[env]
+# The reference GPU is a Turing card (compute capability 7.5). Building CUDA
+# kernels for one architecture instead of the default list cuts the llama.cpp
+# build time by a lot. It has no effect on CPU-only builds.
+CMAKE_CUDA_ARCHITECTURES = "75"

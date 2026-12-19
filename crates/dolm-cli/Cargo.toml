@@ -1,0 +1,29 @@
+[package]
+name = "dolm-cli"
+description = "The dolm command line: translate, manage and inspect models."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "dolm"
+path = "src/main.rs"
+
+[features]
+default = ["llama"]
+llama = ["dolm-engine/llama"]
+cuda = ["llama", "dolm-engine/cuda"]
+
+[dependencies]
+anyhow = "1.0.105"
+clap = { version = "4.6.10", features = ["derive", "env"] }
+dolm-core.workspace = true
+dolm-engine.workspace = true
+dolm-models.workspace = true
+
+[dev-dependencies]
+assert_cmd = "2.2.2"
+predicates = "3.1.4"
+tempfile = "3.27.0"

@@ -1,0 +1,95 @@
+//! The inference engine behind dolm.
+//!
+//! Everything above this crate talks to the [`Engine`] trait and nothing else.
+//! There are two implementations:
+//!
+//! - [`LlamaEngine`] runs a GGUF model through llama.cpp in this process. No
+//!   server, no port, no second process. It's behind the `llama` feature (on by
+//!   default) and uses the GPU when the `cuda` feature is on.
+//! - [`MockEngine`] is deterministic and needs no model. CI and the UI tests
+//!   run against it.
+//!
+//! An engine streams the translation as it's generated: each call to the sink
+//! gets the next piece of text, always valid UTF-8. The finished text comes
+//! back in the [`Translation`] as well.
+
+mod cancel;
+mod mock;
+mod stats;
+mod utf8;
+
+#[cfg(feature = "llama")]
+mod llama;
+
+pub use cancel::CancelToken;
+pub use mock::MockEngine;
+pub use stats::Stats;
+pub use utf8::Utf8Stream;
+
+#[cfg(feature = "llama")]
+pub use llama::{EngineConfig, LlamaEngine, LoadInfo, ModelInfo, inspect};
+
+use dolm_core::{LangPair, SecretText};
+use dolm_models::PromptError;
+
+/// One translation job.
+#[derive(Debug)]
+pub struct Request<'a> {
+    pub pair: LangPair,
+    pub text: &'a SecretText,
+    /// Upper bound on generated tokens. The engine may stop earlier if the
+    /// context is full.
+    pub max_new_tokens: u32,
+    pub cancel: CancelToken,
+}
+
+/// Why generation stopped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Finish {
+    /// The model ended its answer.
+    Stop,
+    /// The token limit or the context ran out first. The text is probably cut
+    /// off.
+    Length,
+    /// The caller cancelled.
+    Cancelled,
+}
+
+#[derive(Debug)]
+pub struct Translation {
+    pub text: SecretText,
+    pub finish: Finish,
+    pub stats: Stats,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum EngineError {
+    #[error(transparent)]
+    Prompt(#[from] PromptError),
+    #[error(
+        "the input is {tokens} tokens long, and this model takes at most {limit}; \
+         splitting long texts arrives in Phase 2"
+    )]
+    TooLong { tokens: usize, limit: u32 },
+    #[error("can't load the model: {0}")]
+    Load(String),
+    #[error("stop string {0:?} isn't a single token in this model's vocabulary")]
+    StopToken(&'static str),
+    #[error("control token {0:?} isn't a single token in this model's vocabulary")]
+    ControlToken(&'static str),
+    #[error("inference failed: {0}")]
+    Inference(String),
+}
+
+pub trait Engine {
+    /// A short human-readable name, for status lines.
+    fn name(&self) -> &str;
+
+    /// Translate one text. `sink` receives the output piece by piece while it
+    /// is generated.
+    fn translate(
+        &mut self,
+        request: &Request<'_>,
+        sink: &mut dyn FnMut(&str),
+    ) -> Result<Translation, EngineError>;
+}

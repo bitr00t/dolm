@@ -1,0 +1,25 @@
+[package]
+name = "dolm-engine"
+description = "The inference engine behind dolm: a trait, a llama.cpp backend and a mock."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+default = ["llama"]
+# The real backend. Builds llama.cpp from source, which needs CMake, a C++
+# compiler and libclang.
+llama = ["dep:llama-cpp-2"]
+# Build llama.cpp with its CUDA backend. Needs the CUDA toolkit.
+cuda = ["llama", "llama-cpp-2/cuda"]
+
+[dependencies]
+dolm-core.workspace = true
+dolm-models.workspace = true
+thiserror = "2.0.21"
+llama-cpp-2 = { version = "0.1.161", default-features = false, features = ["openmp"], optional = true }
+
+[dev-dependencies]
+proptest = "1.12.0"

@@ -1,0 +1,20 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/dolm-cli",
+    "crates/dolm-core",
+    "crates/dolm-engine",
+    "crates/dolm-models",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT"
+repository = "https://github.com/bitr00t/dolm"
+
+[workspace.dependencies]
+dolm-core = { path = "crates/dolm-core" }
+dolm-engine = { path = "crates/dolm-engine", default-features = false }
+dolm-models = { path = "crates/dolm-models" }

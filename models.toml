@@ -1,0 +1,59 @@
+# The models dolm will load. Nothing else gets past `dolm models import`.
+#
+# Each entry is pinned to a file size and a SHA-256. Upstream entries are pinned
+# to the hashes the publisher's Hugging Face repository reports for its LFS
+# objects. Local builds have no publisher hash: you convert them from the
+# official weights yourself (see lab/convert/README.md), run
+# `dolm models import <id>`, and copy the size and hash it prints into the
+# entry. Commit that change on its own so the pin has a history.
+#
+# Model files live in the models directory under the name in `file`.
+
+[[model]]
+id = "translategemma-4b-q8_0"
+family = "translategemma"
+file = "translategemma-4b-it-Q8_0.gguf"
+quant = "Q8_0"
+params = "4B"
+license = "Gemma Terms of Use"
+source = "https://huggingface.co/google/translategemma-4b-it"
+provenance = "local-build"
+size = 4130417472
+sha256 = "15ea406103773aaf2d87c0734ee2e2728ae631deedcbdde67d5073ad749916e9"
+
+[[model]]
+id = "translategemma-12b-q4_k_m"
+family = "translategemma"
+file = "translategemma-12b-it-Q4_K_M.gguf"
+quant = "Q4_K_M"
+params = "12B"
+license = "Gemma Terms of Use"
+source = "https://huggingface.co/google/translategemma-12b-it"
+provenance = "local-build"
+
+# Tencent publishes official GGUF files. Pins from
+# huggingface.co/tencent/Hy-MT2-7B-GGUF at commit 0924f827befbb4f3db4cea8a07dc74fa94024662.
+
+[[model]]
+id = "hy-mt2-7b-q4_k_m"
+family = "hy-mt2"
+file = "Hy-MT2-7B-Q4_K_M.gguf"
+quant = "Q4_K_M"
+params = "7B"
+license = "Apache-2.0"
+source = "https://huggingface.co/tencent/Hy-MT2-7B-GGUF"
+provenance = "upstream"
+size = 4624648896
+sha256 = "9f96256500f3fc1ab4d64336b58f52a949a95ad7516b0c229476eef782f9f77b"
+
+[[model]]
+id = "hy-mt2-7b-q6_k"
+family = "hy-mt2"
+file = "HY-MT2-7B-Q6_K.gguf"
+quant = "Q6_K"
+params = "7B"
+license = "Apache-2.0"
+source = "https://huggingface.co/tencent/Hy-MT2-7B-GGUF"
+provenance = "upstream"
+size = 6164482720
+sha256 = "88ef0aba59952a4cfe4be36cb5baf797dbb370bc60e9dcbd7297036021e52831"

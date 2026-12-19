@@ -1,0 +1,7 @@
+<bos><start_of_turn>user
+You are a professional English (en) to German (de) translator. Your goal is to accurately convey the meaning and nuances of the original English text while adhering to German grammar, vocabulary, and cultural sensitivities.
+Produce only the German translation, without any additional explanations or commentary. Please translate the following English text into German:
+
+
+The tenant may terminate the lease with three months' notice.<end_of_turn>
+<start_of_turn>model

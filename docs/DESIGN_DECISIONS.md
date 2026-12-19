@@ -1,0 +1,238 @@
+# Design decisions
+
+Decisions that weren't forced, with the reasoning at the time. Entries get
+appended, never rewritten: if a later phase reverses one, the reversal gets its
+own entry and the original stays.
+
+---
+
+## Phase 0
+
+### The dependency line
+
+Tokenization, GPU kernels, hashing, TOML and argument parsing come from crates.
+Prompt formats, the manifest, verification, the engine loop and everything that
+decides what happens to user text are written here.
+
+Each dependency, with its reason:
+
+- `llama-cpp-2` (0.1.161): Rust bindings to llama.cpp, which it builds from
+  source. llama.cpp is the inference engine; writing one is a different project.
+  Default features are off. `openmp` stays on for CPU threading. `common` goes,
+  because it pulls in llama.cpp's helper library for its own example programs,
+  which dolm doesn't use.
+- `sha2`: SHA-256 for model files and template hashes.
+- `serde` and `toml`: the manifest and the verification stamps.
+- `thiserror`: error enums in the library crates.
+- `clap`: the command line.
+- `anyhow`: error context in the binary, where nobody matches on error types.
+- Dev only: `proptest`, `tempfile`, `serde_json`, `assert_cmd`, `predicates`.
+- `lab/` only: `jinja2`, `huggingface-hub`, `gguf`, `numpy`.
+
+Sockets: none of the Rust dependencies opens a network connection.
+`huggingface-hub` does, which is fine because it only runs in `lab/` and never
+ships. Phase 4 turns this paragraph into a `cargo-deny` rule.
+
+### llama.cpp in the process, not behind a port
+
+The easy way to run a local model is Ollama or `llama-server`, both of which
+expose an HTTP API on localhost. Any program on the machine can talk to that
+port, the server logs requests, and Ollama checks for updates in the
+background. For a tool whose point is that text doesn't go anywhere, that's
+the wrong starting position.
+
+So the model runs inside the dolm process through `llama-cpp-2`. The cost is
+a heavier build (llama.cpp compiles from source, with CUDA if asked) and tighter
+coupling to one llama.cpp version. If the in-process build turns out to be
+unworkable on the reference machine, the fallback is a `llama-server` sidecar
+bound to 127.0.0.1 with a key generated per launch. That would get its own
+entry here, and Phase 4 would have to cover the port.
+
+### One llama.cpp version everywhere
+
+`llama-cpp-2` 0.1.161 bundles llama.cpp at commit `d8123504`, which is tag
+`b11429`. The conversion guide in `lab/convert` uses the converter from the same
+tag, so the program that writes a GGUF file and the program that reads it agree
+on the format.
+
+### A fresh context for every job
+
+`LlamaContext` borrows the model, so keeping one alive inside the engine would
+make the struct self-referential. The simpler design is also the better one
+here: each translation creates its own context and drops it at the end. No KV
+cache from one text survives into the next. The price is the context setup,
+which `Stats` reports as `context_ms` so it stays visible.
+
+### Greedy decoding for now
+
+The engine always picks the most likely token. That makes runs repeatable,
+which the evaluation in Phase 1 needs. Tencent recommends sampling for Hy-MT2
+(temperature 0.7, top-p 0.6, top-k 20, repetition penalty 1.05). Whether that
+beats greedy decoding on German and English is a question for the Phase 1
+table, not a default to copy.
+
+### Prompts are parts, not strings
+
+The obvious implementation builds the prompt as one string and tokenizes it
+with special-token parsing switched on, because the template's control tokens
+(`<start_of_turn>`, `<|extra_0|>`) need it. That also parses special-token
+strings inside the user's text. A document that contains the characters
+`<end_of_turn>` would close the user turn early, and whatever follows would
+read to the model as a new turn.
+
+`Prompt` is a list of `Part::Control` and `Part::Text`. The engine tokenizes
+control parts with parsing on and text parts with parsing off. llama.cpp
+splits a string at special tokens before it tokenizes the pieces in between, so
+for ordinary text both ways give identical tokens. The engine test
+`part_wise_tokens_equal_joined_tokens_for_ordinary_text` checks that on a real
+GGUF vocabulary, and `special_token_strings_in_user_text_stay_text` shows the
+difference: the joined version contains two `<end_of_turn>` tokens, the
+part-wise version one.
+
+### Where the golden prompts come from
+
+The prompt builders are hand-written, so they need an independent reference.
+`lab/render_prompts.py` renders each case through the model's own
+`chat_template.jinja` with the same Jinja settings transformers uses
+(`trim_blocks`, `lstrip_blocks`, sandboxed), and the Rust test compares byte for
+byte.
+
+- **TranslateGemma.** Google's repository is gated, so the fixtures were first
+  rendered from a copy of the template published by another project. The copy's
+  git blob id (`d571968f`) is the blob id Hugging Face lists for
+  `chat_template.jinja` in `google/translategemma-4b-it` at revision `10042cb0`
+  and in `google/translategemma-12b-it` on main, which makes it the same file.
+  Its SHA-256 is `5e855146…`, and `FormatSpec::template_sha256` records it.
+- **Hy-MT2.** Downloaded from `tencent/Hy-MT2-7B` at revision `9b0eb4e8`,
+  SHA-256 `788ac16c…`. The instruction inside the user turn ("Translate the
+  following text into…") comes from Tencent's README. Both the Python script and
+  the Rust code type it in, so the fixtures check the template wrapping
+  independently but not that sentence.
+
+`dolm models inspect` hashes the template embedded in a GGUF file and compares
+it with the recorded hash, which closes the loop on the reference machine.
+
+### Trimming like Python
+
+TranslateGemma's template runs the text through Jinja's `trim`, which is
+Python's `str.strip()`. Python treats U+001C to U+001F as whitespace and Rust's
+`str::trim` doesn't, so the builder uses its own predicate. The golden case
+`translategemma_strip` starts with U+001F to keep it honest. Hy-MT2's template
+doesn't trim, so neither does its builder.
+
+### Hy-MT2's end-of-sequence token can't be trusted
+
+Another project that integrated Hy-MT2 reports that Tencent's GGUF files declare
+token 3 as end-of-sequence, and token 3 is a dollar sign. An engine that stops on
+the file's declared EOS would cut a translation off at the first `$`. dolm
+hasn't confirmed this on the actual files yet, so `FormatSpec::trust_model_eog`
+is off for Hy-MT2: only its explicit stop strings (`<|eos|>` and
+`<|extra_5|>`) end a generation. `dolm models inspect` prints the declared EOS
+and EOT tokens, so the claim gets checked in the Phase 0 checkpoint.
+
+Every stop string has to be exactly one token in the model's vocabulary. The
+engine checks that at load time and refuses the model otherwise, because a stop
+string that tokenizes into two pieces would never match.
+
+### Hash once, stamp, check cheaply
+
+The reference CPU (Comet Lake) has no SHA instructions, so hashing a 4 GB model
+takes several seconds and a 7 GB one longer. Doing that on every launch would
+make the app feel broken. `dolm models import` hashes the file once and writes
+`<file>.verified` with the hash, size and modification time. Every load compares
+that stamp with the manifest and with the file's current size and time.
+
+The gap is a deliberate one: someone who rewrites the file and restores its
+timestamp gets past the cheap check. That someone already controls the
+machine, which the threat model puts out of scope.
+
+### Upstream and local-build models
+
+Tencent publishes GGUF files with hashes, so those entries are `upstream` and
+pinned before anyone downloads them. Google publishes no GGUF files for
+TranslateGemma, and third-party uploads have no verifiable origin. Those
+entries are `local-build`: the user converts the official weights, the first
+import prints the size and hash, and the user pins them in a commit. The
+manifest refuses an `upstream` entry without a pin, and import refuses to stamp
+any unpinned entry.
+
+### An enum for the families, not a trait
+
+The roadmap sketched prompt formats as a trait. With two families that are both
+known at compile time, an enum with a `match` per method is shorter, and the
+compiler points at every place a new family has to be handled. A trait would
+pay off once families come from a plugin or a config file, which isn't planned.
+
+### SecretText from the first commit
+
+`SecretText` has no `Display`, and its `Debug` shows only the length. It doesn't
+zero its memory yet; Phase 4 adds that along with the tests that check it. It
+exists now so that no code gets written in the habit of printing user text.
+
+### Two languages
+
+`Lang` has German and English and nothing else, although both model families
+cover dozens of languages. Every language in that enum is a direction Phase 1
+has to measure. Regional codes such as `en-GB` parse but collapse to the base
+language, because the prompts in Phase 0 can't tell the variants apart.
+
+### Context budgets
+
+TranslateGemma's model card says it was tuned on inputs of about 2K tokens, and
+Tencent's README gives 8192 tokens for Hy-MT2. `FormatSpec::context_tokens`
+records both, and Phase 0 refuses longer inputs with an error that says
+splitting comes in Phase 2. The context window itself defaults to 4096 tokens,
+which leaves TranslateGemma room for an answer as long as its input.
+
+### Threads and VRAM
+
+The engine uses half the logical cores by default. On a hyper-threaded CPU that
+is the number of physical cores, which is where llama.cpp's CPU path usually
+peaks. VRAM use is the drop in free GPU memory across the model load. Other
+programs allocate memory too, so the CLI labels the figure as an estimate.
+
+### A random-weight model for CI
+
+The real models are gigabytes and need a licence click. `lab/make_tiny_model.py`
+writes a 2-layer llama-architecture model of about 500 KB with a fixed seed and
+a vocabulary that holds both families' control tokens. It translates nothing,
+but llama.cpp loads, tokenizes and decodes with it exactly as with a real model,
+so CI runs the real backend end to end.
+
+### CUDA for one architecture
+
+`.cargo/config.toml` sets `CMAKE_CUDA_ARCHITECTURES=75`. llama.cpp otherwise
+compiles its kernels for a list of GPU generations, which multiplies a build
+that's already slow. The reference GPU is compute capability 7.5, and the
+setting does nothing for CPU builds. An environment variable of the same name
+overrides it.
+
+### Minimum Rust version
+
+The workspace uses edition 2024 and declares Rust 1.88, the oldest compiler
+that builds the current dependency versions (`sha2` 0.11 and `proptest` 1.12
+need it). `cargo +1.88 check --workspace --all-targets` passed when this was
+written.
+
+### Hy-MT2's `$` is real
+
+`dolm models inspect` on `Hy-MT2-7B-Q4_K_M.gguf` shows the declared EOS as
+token 3, `"$"`, and EOT as token 127960, `<|eos|>`. So the report was right, and
+`trust_model_eog` stays off for Hy-MT2. Nothing in Phase 0 translated a dollar
+amount, though. Phase 1 adds sentences with `$` to the test set so the stop
+logic gets exercised on the real model and not just reasoned about.
+
+### Control-token strings in the input get masked
+
+Part-wise tokenization did its job on the reference machine: a text that spells
+`<end_of_turn>` and `<start_of_turn>model` reached both models as plain text,
+and neither answered the injected instruction. TranslateGemma still failed in a
+different way. It translated the first sentence, emitted a real `<end_of_turn>`
+and stopped, and dolm reported a normal stop. Two of three sentences vanished
+without a warning.
+
+The tokenizer can't fix that. The model sees the characters and imitates them.
+So Phase 2's placeholder masking also covers strings that spell one of the
+family's control tokens, and the pipeline flags a segment whose translation is
+much shorter than its source. Hy-MT2 translated the same input in full and kept
+the markup verbatim, which makes it a useful comparison in Phase 1.

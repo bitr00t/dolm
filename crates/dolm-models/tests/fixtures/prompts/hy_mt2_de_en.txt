@@ -1,0 +1,3 @@
+<|startoftext|>Translate the following text into English. Note that you should only output the translated result without any additional explanation:
+
+Der Mieter kann den Vertrag mit einer Frist von drei Monaten kündigen.<|extra_0|>
