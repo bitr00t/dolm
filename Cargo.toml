@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
+    "crates/dolm-cli",
     "crates/dolm-core",
     "crates/dolm-engine",
     "crates/dolm-models",
