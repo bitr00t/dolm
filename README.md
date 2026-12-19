@@ -12,7 +12,7 @@ runs a language model on your own machine and nowhere else.
 
 | Phase | Contents                                                                   | State       |
 | ----- | -------------------------------------------------------------------------- | ----------- |
-| 0     | Workspace, verified model loading, prompt formats, llama.cpp in-process, CLI | in progress |
+| 0     | Workspace, verified model loading, prompt formats, llama.cpp in-process, CLI | done        |
 | 1     | Evaluation lab and the model decision                                      |             |
 | 2     | Long texts: segmentation, placeholders, token budget                       |             |
 | 3     | The desktop app (Tauri 2, Svelte 5)                                        |             |
