@@ -25,15 +25,26 @@ dolm models import hy-mt2-7b-q4_k_m
 The manifest already pins this file, so the import either succeeds or tells
 you the download is wrong.
 
+If PowerShell doesn't find `hf` after the install, uv's tool directory isn't on
+your PATH yet. `uv tool update-shell` adds it for new terminals, and
+`$env:Path += ";$env:USERPROFILE\.local\bin"` fixes the current one.
+
 ## TranslateGemma 4B, Q8_0 (build)
 
-1. Open <https://huggingface.co/google/translategemma-4b-it>, sign in and accept
-   the Gemma licence. Then log in from the shell once:
+1. Open <https://huggingface.co/google/translategemma-4b-it>, sign in, click
+   **Acknowledge license** and agree to the Gemma Terms of Use. Access is usually
+   granted right away. Then create a token under Settings, Access Tokens, and
+   log in from the shell once:
 
    ```powershell
    uv tool install huggingface_hub
    hf auth login
+   hf auth whoami
    ```
+
+   A token with the Read role is enough. A fine-grained token also needs read
+   access to the public gated repositories you can access. Without it the
+   download fails with "Access denied" even after the licence is accepted.
 
 2. Download the weights at the revision the golden prompts were checked against:
 
@@ -79,7 +90,8 @@ you the download is wrong.
 ## TranslateGemma 12B, Q4_K_M (build, needed from Phase 1)
 
 Same as the 4B steps with `translategemma-12b-it` (revision
-`d1b225e1caa17f1ddc7e62065d8637d0923f34e2`), except that Q4_K_M needs two
+`d1b225e1caa17f1ddc7e62065d8637d0923f34e2`). Accept the licence on that model's
+page too, because each repository has its own gate. The other difference is that Q4_K_M needs two
 steps: convert to F16 first, then quantize with `llama-quantize` from the
 `b11429` release on GitHub.
 

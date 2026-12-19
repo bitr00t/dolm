@@ -56,9 +56,23 @@ cargo build --release -p dolm-cli
 cargo build --release -p dolm-cli --features cuda
 ```
 
-The first build compiles llama.cpp and takes a while.
+The first build compiles llama.cpp and takes a while. With CUDA it took more
+than half an hour on the reference laptop, and Cargo shows no progress during
+that step. Later builds reuse the result until the `llama-cpp-2` version changes.
 `.cargo/config.toml` limits the CUDA kernels to compute capability 7.5, the
 reference GPU. Set `CMAKE_CUDA_ARCHITECTURES` yourself for a different card.
+
+On Windows, CMake can pick a Visual Studio generator you don't have. On the
+reference machine it chose Visual Studio 18 2026 next to an installed Build
+Tools 2022, and the build stopped with `could not find any instance of Visual
+Studio`. Name the generator yourself and clear CMake's cache, which remembers
+the old choice:
+
+```powershell
+[Environment]::SetEnvironmentVariable("CMAKE_GENERATOR", "Visual Studio 17 2022", "User")
+$env:CMAKE_GENERATOR = "Visual Studio 17 2022"
+cargo clean -p llama-cpp-sys-2
+```
 
 ## Using it
 
