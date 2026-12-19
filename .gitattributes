@@ -1,0 +1,6 @@
+# Keep LF line endings in the working tree on every OS. Several tests compare
+# files byte for byte, and a CRLF checkout on Windows would break them.
+* text=auto eol=lf
+
+# The golden prompt fixtures must stay exactly as rendered.
+crates/dolm-models/tests/fixtures/prompts/*.txt -text

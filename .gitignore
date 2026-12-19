@@ -1,0 +1,6 @@
+/target
+/models
+/_staging
+*.verified
+__pycache__/
+.venv/
