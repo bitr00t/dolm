@@ -1,0 +1,5 @@
+<|startoftext|>Translate the following text into English. Note that you should only output the translated result without any additional explanation:
+
+  Zeile eins
+Zeile zwei
+<|extra_0|>

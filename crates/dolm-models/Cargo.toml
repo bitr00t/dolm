@@ -1,0 +1,16 @@
+[package]
+name = "dolm-models"
+description = "The model manifest, file verification and prompt formats for dolm."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+dolm-core.workspace = true
+serde = { version = "1.0.230", features = ["derive"] }
+thiserror = "2.0.21"
+
+[dev-dependencies]
+serde_json = "1.0.157"

@@ -1,0 +1,3 @@
+<|startoftext|>Translate the following text into German. Note that you should only output the translated result without any additional explanation:
+
+The tenant may terminate the lease with three months' notice.<|extra_0|>
