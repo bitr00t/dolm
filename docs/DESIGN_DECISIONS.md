@@ -236,3 +236,105 @@ So Phase 2's placeholder masking also covers strings that spell one of the
 family's control tokens, and the pipeline flags a segment whose translation is
 much shorter than its source. Hy-MT2 translated the same input in full and kept
 the markup verbatim, which makes it a useful comparison in Phase 1.
+
+---
+
+## Phase 1
+
+### New dependencies
+
+- `serde` and `serde_json` in `dolm-cli`: `dolm bench` reads test sets and
+  writes hypotheses and run records as JSON. JSON Lines, because the lab's
+  Python side reads it with nothing but the standard library. Neither opens a
+  socket.
+- `lab/` only: `sacrebleu` for chrF++ and BLEU, with the signatures that make
+  them reproducible; `pytest` for the lab's tests; and, in a separate
+  `comet` dependency group, `unbabel-comet` 2.2.7 and PyTorch.
+
+`unbabel-comet` 2.2.7 pins `numpy` below 2.0 and `huggingface-hub` below 1.0,
+so the whole lab moved down to those and to Python 3.12, the newest version
+with `numpy` 1.x wheels. The tiny test model comes out byte for byte the same.
+PyTorch on Windows comes from PyTorch's own CUDA 12.6 index, because PyPI only
+carries CPU builds for Windows. Sockets: `huggingface-hub` and COMET download
+from Hugging Face, which is fine for tools that never ship.
+
+### The control model is TranslateGemma's own base
+
+The roadmap named Gemma 4 E4B or Qwen 3.5 9B as the general model to compare
+against. Both would answer "is a translation model better than some general
+model", which mixes the tuning with everything else that differs: the base,
+the size, the tokenizer, the prompt.
+
+Gemma 3 4B is the model TranslateGemma 4B was tuned from. dolm gives it
+TranslateGemma's exact prompt: Gemma 3's chat template wraps a plain user
+message in the same turn markers, so the rendered prompts come out identical,
+and the golden fixtures for both families prove it byte for byte. Both models
+get converted by the same converter at the same quantization. What's left to
+differ is the weights, and the difference in score is what the translation
+tuning bought.
+
+### Q3_K_M instead of IQ4_XS for the 12B model
+
+The roadmap paired TranslateGemma 12B Q4_K_M with IQ4_XS. The i-quants are
+built to use an importance matrix, and making one means picking calibration
+text that can't overlap the test sets. Without it, IQ4_XS would measure the
+missing matrix as much as the format. Q3_K_M needs no matrix and answers the
+same question: is a smaller 12B that fits more of itself on the GPU faster,
+and what does it lose?
+
+### The test sets stay out of the repository
+
+WMT24++ carries a canary string so it stays out of training data, and FLORES+
+asks people not to repost its text where crawlers can read it. So the
+repository holds `lab/testsets/testsets.json` instead: the dataset revision,
+the segment ids and a SHA-256 of the file `testsets.py` builds. Anyone with
+access to the sources rebuilds the same bytes or gets a hash mismatch.
+
+Each public set is 300 segments, drawn once with a fixed seed and spread over
+the source's domains in proportion to their size. FLORES+ is gated and its ids
+weren't visible when the code was written, so its draw happens on the first
+fetch and gets pinned the way a locally built model does: `fetch --pin`, then
+a commit of its own.
+
+The in-house sets are 20 segments per direction in the registers dolm is for,
+plus two segments per direction that spell control tokens. Claude drafted
+them, so their references need a native speaker's review before their scores
+count. Twenty segments make a smoke test, not a ranking: they catch a model
+that falls apart on contract language or drops text after a control token.
+
+### How dolm bench measures
+
+The model loads once per run, and each segment then goes through the normal
+`translate` path: a fresh context, greedy decoding, the same stop rules as the
+CLI. Speed totals are summed over segments (all generated tokens over all
+generation time), not averaged per segment, so long segments count for what
+they cost. Time to first token includes creating the context and processing
+the prompt, because that's what a user waits for.
+
+Peak VRAM gets sampled once per segment, at the first token, while the
+context is alive. It's the drop in free GPU memory since just before the
+load, so it covers weights and KV cache together. Other programs can move the
+number a little, the same caveat as in Phase 0.
+
+The bench context is 2048 tokens. The longest test segment is under 1000
+characters, so that leaves room for prompt and answer, and a smaller KV cache
+leaves more VRAM for the 12B model's layers.
+
+On Windows the NVIDIA driver can quietly spill GPU allocations into system
+memory when VRAM runs out. That doesn't fail; it just gets slow. So the GPU
+layer count for a model that doesn't fit isn't "as many as load": it's the
+count where `grid.py sweep` shows the best speed.
+
+### What gets committed
+
+Hypotheses and per-segment timings stay in `lab/runs/`, which git ignores.
+They're large, they contain test set text, and they can be rebuilt. The
+results table and `summary.json` (every number in the table, plus the run
+records and metric signatures behind it) get committed.
+
+### Scores come with intervals
+
+Every COMET score carries a bootstrap 95% interval over its segments. Two
+models whose intervals overlap aren't ranked by this table, whatever the
+means say. With 300 segments, small differences in COMET are noise, and the
+decision in the checkpoint has to say which differences it relies on.

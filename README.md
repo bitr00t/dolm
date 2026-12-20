@@ -13,7 +13,7 @@ runs a language model on your own machine and nowhere else.
 | Phase | Contents                                                                   | State       |
 | ----- | -------------------------------------------------------------------------- | ----------- |
 | 0     | Workspace, verified model loading, prompt formats, llama.cpp in-process, CLI | done        |
-| 1     | Evaluation lab and the model decision                                      |             |
+| 1     | Evaluation lab and the model decision                                      | in progress |
 | 2     | Long texts: segmentation, placeholders, token budget                       |             |
 | 3     | The desktop app (Tauri 2, Svelte 5)                                        |             |
 | 4     | Confidentiality as a tested property                                       |             |
@@ -35,13 +35,15 @@ or build the model files yourself, and `dolm models import` checks each one
 against a size and SHA-256 pinned in [`models.toml`](models.toml) before it'll
 load.
 
-Two model families are wired up:
+Three model families are wired up:
 
 - **TranslateGemma** (Google, 4B and 12B). Google publishes no GGUF files, so
   you convert the official weights yourself; [`lab/convert`](lab/convert)
   walks through it.
 - **Hy-MT2** (Tencent, 7B). Tencent publishes GGUF files, and the manifest pins
   their hashes.
+- **Gemma 3** (Google, 4B), the general model TranslateGemma 4B was tuned from.
+  It's only there as the control in the evaluation.
 
 ## Building
 
@@ -91,7 +93,14 @@ dolm models import translategemma-4b-q8_0
 `--model mock` swaps in a fake engine that needs no model file, which is handy
 for trying the command line out.
 
+`dolm bench` translates a whole test set and records every output with its
+timings, for the evaluation in [`lab/`](lab). That's where the model comparison
+lives.
+
 ## Licence
 
 The code is MIT. The models aren't part of this repository and come with their
-own terms: the Gemma Terms of Use for TranslateGemma and Apache 2.0 for Hy-MT2.
+own terms: the Gemma Terms of Use for TranslateGemma and Gemma 3, and Apache
+2.0 for Hy-MT2. The public test sets aren't in the repository either;
+[`lab/testsets/testsets.json`](lab/testsets/testsets.json) says where each one
+comes from and under which licence.

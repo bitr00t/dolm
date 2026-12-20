@@ -145,16 +145,20 @@ on this machine.
   (`wmt22-comet-da` with references, `wmt22-cometkiwi-da` without).
 - Test sets, frozen and checksummed:
   - EN→DE: a fixed sample from WMT24++ (en-de_DE).
-  - DE→EN: a fixed sample from FLORES-200 devtest (deu_Latn→eng_Latn).
+  - DE→EN: a fixed sample from FLORES+ devtest (deu_Latn→eng_Latn), the
+    maintained successor of FLORES-200.
   - A small in-house set written for this project in the register the app is
     for: contract clauses, internal e-mails, HR and medical-style letters. No
     real confidential text, ever.
 - The candidate grid:
   - TranslateGemma 4B at Q8_0 and Q4_K_M, fully on the GPU.
-  - TranslateGemma 12B at Q4_K_M and IQ4_XS, with partial offload.
+  - TranslateGemma 12B at Q4_K_M and Q3_K_M, with partial offload. (The plan
+    said IQ4_XS; `DESIGN_DECISIONS.md` explains the switch.)
   - Hy-MT2 7B at Q4_K_M and Q6_K, fully on the GPU.
-  - One general instruction model as a control (Gemma 4 E4B or Qwen 3.5 9B), to
-    see what translation tuning actually buys.
+  - One general instruction model as a control, to see what translation tuning
+    actually buys. It became Gemma 3 4B, TranslateGemma 4B's own base model,
+    run with TranslateGemma's prompt. (The plan said Gemma 4 E4B or Qwen 3.5
+    9B; `DESIGN_DECISIONS.md` explains the switch.)
 - A results table generator that renders Markdown for `CHECKPOINT.md` and the
   README.
 
