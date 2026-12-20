@@ -48,6 +48,27 @@
       "source": "de",
       "target": "en",
       "text": "  Zeile eins\nZeile zwei\n"
+    },
+    {
+      "name": "gemma3_en_de",
+      "family": "gemma3",
+      "source": "en",
+      "target": "de",
+      "text": "The tenant may terminate the lease with three months' notice."
+    },
+    {
+      "name": "gemma3_de_en",
+      "family": "gemma3",
+      "source": "de",
+      "target": "en",
+      "text": "Der Mieter kann den Vertrag mit einer Frist von drei Monaten kündigen."
+    },
+    {
+      "name": "gemma3_strip",
+      "family": "gemma3",
+      "source": "de",
+      "target": "en",
+      "text": "\u001f  Viele Grüße aus München.\n\n  "
     }
   ]
 }

@@ -7,12 +7,15 @@ Jinja settings as Hugging Face transformers, and writes one `.txt` fixture per
 case. The Rust golden test then checks its own output against those files.
 
 By default the templates come from the Hugging Face Hub at pinned revisions.
-TranslateGemma is gated, so you need to accept Google's licence on the model
-page and run `hf auth login` once. For offline work, pass a local template file
+TranslateGemma and Gemma 3 are gated, so you need to accept Google's licence on
+each model page and run `hf auth login` once. For offline work, pass a local template file
 per family with --template.
 
     uv run render_prompts.py
     uv run render_prompts.py --template translategemma=path/to/chat_template.jinja
+
+A template file ending in .json is read the way Gemma 3 ships it, as the
+"chat_template" field of chat_template.json.
 
 If a fixture changes after a run, that's a finding, not noise: either the
 upstream template moved or the Rust side is wrong. Don't edit fixtures by hand.
@@ -34,9 +37,23 @@ FIXTURES = ROOT / "crates" / "dolm-models" / "tests" / "fixtures" / "prompts"
 
 # Where each family's template lives upstream, pinned to the commits the
 # committed fixtures were checked against.
+# Gemma 3 keeps its template inside chat_template.json.
 HUB = {
-    "translategemma": ("google/translategemma-4b-it", "10042cb0e6e7fdce748996a71dc3dc432a4e0c89"),
-    "hy-mt2": ("tencent/Hy-MT2-7B", "9b0eb4e8f001def3e5ff6469a0ac96fdb39ec223"),
+    "translategemma": (
+        "google/translategemma-4b-it",
+        "10042cb0e6e7fdce748996a71dc3dc432a4e0c89",
+        "chat_template.jinja",
+    ),
+    "hy-mt2": (
+        "tencent/Hy-MT2-7B",
+        "9b0eb4e8f001def3e5ff6469a0ac96fdb39ec223",
+        "chat_template.jinja",
+    ),
+    "gemma3": (
+        "google/gemma-3-4b-it",
+        "093f9f388b31de276ce2de164bdc2081324b9767",
+        "chat_template.json",
+    ),
 }
 
 NAMES = {"de": "German", "en": "English"}
@@ -56,9 +73,16 @@ def environment() -> ImmutableSandboxedEnvironment:
 def fetch_template(family: str) -> str:
     from huggingface_hub import hf_hub_download
 
-    repo, revision = HUB[family]
-    path = hf_hub_download(repo, "chat_template.jinja", revision=revision)
-    return Path(path).read_text(encoding="utf-8")
+    repo, revision, file = HUB[family]
+    path = hf_hub_download(repo, file, revision=revision)
+    return read_template(Path(path))
+
+
+def read_template(path: Path) -> str:
+    text = path.read_text(encoding="utf-8")
+    if path.suffix == ".json":
+        return json.loads(text)["chat_template"]
+    return text
 
 
 def messages(case: dict) -> list[dict]:
@@ -76,6 +100,21 @@ def messages(case: dict) -> list[dict]:
                 ],
             }
         ]
+    if case["family"] == "gemma3":
+        # The control model gets TranslateGemma's instruction as a plain user
+        # message. dolm trims the text before it builds the instruction, as
+        # TranslateGemma's template does, so the message carries trimmed text.
+        source, target = NAMES[case["source"]], NAMES[case["target"]]
+        prompt = (
+            f"You are a professional {source} ({case['source']}) to {target} "
+            f"({case['target']}) translator. Your goal is to accurately convey the "
+            f"meaning and nuances of the original {source} text while adhering to "
+            f"{target} grammar, vocabulary, and cultural sensitivities.\n"
+            f"Produce only the {target} translation, without any additional "
+            f"explanations or commentary. Please translate the following {source} "
+            f"text into {target}:\n\n\n{case['text'].strip()}"
+        )
+        return [{"role": "user", "content": prompt}]
     # Hy-MT2 takes a plain string. The instruction is the default English
     # prompt from the model card.
     target = NAMES[case["target"]]
@@ -103,7 +142,7 @@ def main() -> int:
         family, _, file = item.partition("=")
         if family not in HUB or not file:
             parser.error(f"bad --template {item!r}, expected FAMILY=FILE")
-        local[family] = Path(file).read_text(encoding="utf-8")
+        local[family] = read_template(Path(file))
 
     cases = json.loads((FIXTURES / "cases.json").read_text(encoding="utf-8"))["cases"]
     env = environment()
