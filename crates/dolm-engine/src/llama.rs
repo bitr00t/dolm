@@ -66,6 +66,10 @@ pub struct LoadInfo {
     /// Drop in free GPU memory across the load. Other programs allocate and
     /// free memory too, so treat this as an estimate, not an exact figure.
     pub vram_bytes: Option<u64>,
+    /// Free GPU memory just before the load. Comparing later readings of
+    /// [`gpu_free_bytes`] against it gives the memory dolm holds at that point,
+    /// KV cache included.
+    pub vram_free_before: Option<u64>,
     /// Layers on the GPU, out of `layers`.
     pub gpu_layers: u32,
     pub layers: u32,
@@ -105,6 +109,17 @@ fn backend(llama_logs: bool) -> Result<&'static LlamaBackend, EngineError> {
         .map_err(|e| EngineError::Load(e.clone()))
 }
 
+/// The llama.cpp release that `llama-cpp-2` 0.1.161 bundles. Recorded with
+/// every benchmark run, since speed and output can change between releases.
+/// Update it together with the crate.
+pub const LLAMA_CPP_BUILD: &str = "b11429";
+
+/// Free memory on the first GPU right now, or `None` without one. Cheap
+/// enough to call once per job, not once per token.
+pub fn gpu_free_bytes() -> Option<u64> {
+    gpu_memory().map(|(_, free)| free)
+}
+
 /// The first GPU llama.cpp knows about, with its free memory.
 fn gpu_memory() -> Option<(String, u64)> {
     list_llama_ggml_backend_devices()
@@ -138,10 +153,11 @@ impl LlamaEngine {
         let load = LoadInfo {
             load_ms,
             gpu: before.as_ref().map(|(name, _)| name.clone()),
-            vram_bytes: match (before, after) {
+            vram_bytes: match (&before, after) {
                 (Some((_, b)), Some((_, a))) if offload => Some(b.saturating_sub(a)),
                 _ => None,
             },
+            vram_free_before: before.as_ref().map(|(_, free)| *free),
             gpu_layers: if offload {
                 config.gpu_layers.unwrap_or(u32::MAX).min(layers)
             } else {

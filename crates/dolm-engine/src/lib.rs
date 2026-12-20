@@ -27,7 +27,9 @@ pub use stats::Stats;
 pub use utf8::Utf8Stream;
 
 #[cfg(feature = "llama")]
-pub use llama::{EngineConfig, LlamaEngine, LoadInfo, ModelInfo, inspect};
+pub use llama::{
+    EngineConfig, LLAMA_CPP_BUILD, LlamaEngine, LoadInfo, ModelInfo, gpu_free_bytes, inspect,
+};
 
 use dolm_core::{LangPair, SecretText};
 use dolm_models::PromptError;
