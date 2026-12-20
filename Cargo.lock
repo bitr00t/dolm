@@ -351,6 +351,8 @@ dependencies = [
  "dolm-engine",
  "dolm-models",
  "predicates",
+ "serde",
+ "serde_json",
  "tempfile",
 ]
 
