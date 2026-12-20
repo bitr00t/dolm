@@ -24,7 +24,7 @@ model = "translategemma-4b-q4_k_m"
 [[run]]
 name = "tg12b-q4_k_m"
 model = "translategemma-12b-q4_k_m"
-gpu_layers = 30
+gpu_layers = 28
 
 [[run]]
 name = "tg12b-q3_k_m"
