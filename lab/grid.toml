@@ -1,0 +1,46 @@
+# The Phase 1 candidate grid: what `grid.py run` benchmarks.
+#
+# Every [[run]] is one model at one setting. Each one gets translated on every
+# test set below, into runs/<name>/<testset>/. Leave `gpu_layers` out to put
+# the whole model on the GPU. The 12B models don't fit in 8 GB. Their layer
+# counts below are first guesses; `grid.py sweep` finds the real ones, and
+# they get written in here before the full run.
+
+testsets = ["wmt24pp-en-de", "flores-de-en", "inhouse-en-de", "inhouse-de-en"]
+
+# Prompt and answer together. The longest test segment is under 1000
+# characters, so 2048 tokens leaves room for both and keeps the KV cache small.
+context = 2048
+max_tokens = 1024
+
+[[run]]
+name = "tg4b-q8_0"
+model = "translategemma-4b-q8_0"
+
+[[run]]
+name = "tg4b-q4_k_m"
+model = "translategemma-4b-q4_k_m"
+
+[[run]]
+name = "tg12b-q4_k_m"
+model = "translategemma-12b-q4_k_m"
+gpu_layers = 30
+
+[[run]]
+name = "tg12b-q3_k_m"
+model = "translategemma-12b-q3_k_m"
+gpu_layers = 38
+
+[[run]]
+name = "hymt2-7b-q4_k_m"
+model = "hy-mt2-7b-q4_k_m"
+
+[[run]]
+name = "hymt2-7b-q6_k"
+model = "hy-mt2-7b-q6_k"
+
+# The control: Gemma 3 4B, the model TranslateGemma 4B was tuned from, with
+# TranslateGemma's own prompt.
+[[run]]
+name = "gemma3-4b-q8_0"
+model = "gemma3-4b-q8_0"
