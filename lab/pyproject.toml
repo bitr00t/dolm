@@ -9,10 +9,17 @@ dependencies = [
     "huggingface-hub>=0.36,<1.0",
     "jinja2>=3.1.6",
     "numpy>=1.26,<2",
+    "sacrebleu>=2.6.0",
 ]
 
 [dependency-groups]
 dev = ["pytest>=9"]
+# Neural metrics. Heavy (PyTorch), so only installed on request:
+# `uv run --group comet ...`.
+comet = [
+    "unbabel-comet==2.2.7",
+    "torch>=2.14,<2.15",
+]
 
 [tool.uv]
 package = false
@@ -21,6 +28,16 @@ environments = [
     "sys_platform == 'win32' and platform_machine == 'AMD64'",
     "sys_platform == 'linux' and platform_machine == 'x86_64'",
 ]
+
+# PyPI only has CPU builds of PyTorch for Windows. The CUDA 12.6 builds still
+# include kernels for Turing (compute capability 7.5), the reference GPU.
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu126", marker = "sys_platform == 'win32'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cu126"
+url = "https://download.pytorch.org/whl/cu126"
+explicit = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
