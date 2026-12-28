@@ -19,6 +19,9 @@ dev = ["pytest>=9"]
 comet = [
     "unbabel-comet==2.2.7",
     "torch>=2.14,<2.15",
+    # COMET pins torchmetrics below 0.11, and that old torchmetrics imports
+    # pkg_resources. setuptools dropped it in 82.0.
+    "setuptools<82",
 ]
 
 [tool.uv]
