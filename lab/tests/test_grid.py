@@ -44,3 +44,97 @@ def test_the_committed_grid_names_known_test_sets():
     g = grid.load_grid(grid.LAB / "grid.toml")
     assert set(g["testsets"]) <= set(grid.testset_pairs())
     assert set(grid.MAIN.values()) <= set(g["testsets"])
+
+
+def test_the_speed_pass_wins_over_the_long_runs(tmp_path, monkeypatch):
+    monkeypatch.setattr(grid, "RUNS", tmp_path)
+    fake_run(tmp_path, "tg4b", "wmt24pp-en-de", "en-de", 3.5, 6 * 2**30,
+             {"chrf++": {"score": 61.23}, "cut_short": 0})
+    fake_run(tmp_path / "_speed", "tg4b", ".", "en-de", 55.5, 4 * 2**30, {})
+    gpu = {"samples": 10, "throttled": False}
+    (tmp_path / "_speed" / "tg4b" / "gpu.json").write_text(json.dumps(gpu), encoding="utf-8")
+    g = {"testsets": ["wmt24pp-en-de"], "run": [{"name": "tg4b", "model": "m"}]}
+    entries = grid.collect(g)
+    row = grid.render(entries).splitlines()[2]
+    assert "| 55.5 | 140 ms | 4.00 GiB | 2100 ms |" in row
+    assert grid.summary(entries)["runs"][0]["speed"]["gpu"] == gpu
+
+    gpu["throttled"] = True
+    (tmp_path / "_speed" / "tg4b" / "gpu.json").write_text(json.dumps(gpu), encoding="utf-8")
+    assert "| 55.5 (throttled) |" in grid.render(grid.collect(g))
+
+
+def test_nvidia_smi_lines_parse():
+    s = grid.parse_gpu_line("84, P5, 300, 810, 6001, 99, 33.13")
+    assert s == {"temp_c": 84.0, "pstate": "P5", "sm_mhz": 300.0, "mem_mhz": 810.0,
+                 "mem_max_mhz": 6001.0, "util_pct": 99.0, "power_w": 33.13}
+    assert grid.parse_gpu_line("[N/A], P0, 1440, 6000, 6001, 90, [N/A]")["temp_c"] is None
+    assert grid.parse_gpu_line("garbage") is None
+
+
+def test_a_busy_gpu_on_a_slow_memory_clock_counts_as_throttled():
+    def s(mem, util):
+        return {"temp_c": 70.0, "pstate": "P0", "mem_mhz": mem, "mem_max_mhz": 6001.0, "util_pct": util}
+
+    # An idle GPU at a low clock is just idle.
+    assert not grid.gpu_summary([s(6000, 90), s(405, 1)])["throttled"]
+    out = grid.gpu_summary([s(6000, 90), s(810, 99)])
+    assert out["throttled"] and out["throttled_samples"] == 1 and out["busy_samples"] == 2
+    assert grid.gpu_summary([])["max_temp_c"] is None
+
+
+def test_cool_down_waits_for_the_threshold(monkeypatch):
+    temps = iter([75.0, 68.0, 59.0])
+    monkeypatch.setattr(grid, "gpu_sample", lambda: {"temp_c": next(temps)})
+    slept = []
+    monkeypatch.setattr(grid.time, "sleep", slept.append)
+    grid.cool_down(60, poll=5)
+    assert slept == [5, 5]
+
+
+def test_cool_down_without_nvidia_smi_goes_on(monkeypatch):
+    monkeypatch.setattr(grid, "gpu_sample", lambda: None)
+    monkeypatch.setattr(grid.time, "sleep", lambda _: (_ for _ in ()).throw(AssertionError))
+    grid.cool_down(60)
+
+
+def test_the_speed_pass_starts_over_and_records_the_gpu(tmp_path, monkeypatch):
+    monkeypatch.setattr(grid, "RUNS", tmp_path / "runs")
+    monkeypatch.setattr(grid, "DATA", tmp_path)
+    (tmp_path / "wmt24pp-en-de.jsonl").write_text("{}\n", encoding="utf-8")
+    monkeypatch.setattr(grid, "cool_down", lambda below: None)
+    monkeypatch.setattr(grid, "gpu_sample", lambda: None)
+    calls = []
+
+    def fake_bench(dolm, model, pair, testset, out, extra):
+        calls.append((model, extra))
+        assert not (out / "stale.txt").exists()
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "run.json").write_text("{}", encoding="utf-8")
+
+    monkeypatch.setattr(grid, "bench", fake_bench)
+    stale = tmp_path / "runs" / "_speed" / "b"
+    stale.mkdir(parents=True)
+    (stale / "stale.txt").write_text("", encoding="utf-8")
+    g = {
+        "context": 2048,
+        "max_tokens": 1024,
+        "speed": {"segments": 7},
+        "run": [{"name": "a", "model": "ma"}, {"name": "b", "model": "mb", "gpu_layers": 28}],
+    }
+    assert grid.cmd_speed(g, tmp_path / "dolm", []) == 0
+    assert calls == [
+        ("ma", ["--context", "2048", "--max-tokens", "1024", "--limit", "7"]),
+        ("mb", ["--context", "2048", "--max-tokens", "1024", "--limit", "7", "--gpu-layers", "28"]),
+    ]
+    gpu = json.loads((tmp_path / "runs" / "_speed" / "b" / "gpu.json").read_text(encoding="utf-8"))
+    assert gpu["samples"] == 0 and not gpu["throttled"]
+    # Finished runs are skipped the next time.
+    calls.clear()
+    grid.cmd_speed(g, tmp_path / "dolm", [])
+    assert calls == []
+
+
+def test_the_committed_grid_has_speed_settings():
+    g = grid.load_grid(grid.LAB / "grid.toml")
+    assert grid.speed_settings(g) == (30, 60.0)

@@ -13,6 +13,15 @@ testsets = ["wmt24pp-en-de", "flores-de-en", "inhouse-en-de", "inhouse-de-en"]
 context = 2048
 max_tokens = 1024
 
+# `grid.py speed` takes the speed numbers from a separate short pass: the
+# first `segments` of the main en-de set per run, each started once the GPU
+# is at `cool_below_c` or cooler. After 7 to 30 minutes of full load the
+# reference laptop's GPU drops to a slow clock state and stays there until the
+# load stops, so the long quality runs can't be trusted for speed.
+[speed]
+segments = 30
+cool_below_c = 60
+
 [[run]]
 name = "tg4b-q8_0"
 model = "translategemma-4b-q8_0"

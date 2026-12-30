@@ -40,13 +40,14 @@ The public sets stay out of the repository on purpose (both ask not to be
 reposted where crawlers can find them). `testsets/testsets.json` pins each one
 to a dataset revision, a list of segment ids and a SHA-256 of the built file.
 
-The whole table comes out of five commands:
+The whole table comes out of six commands:
 
 ```powershell
 cd lab
 uv run testsets.py fetch                    # data/*.jsonl, hash-checked
 uv run grid.py sweep tg12b-q4_k_m 24 28 32  # only to pick GPU layers for a new model
 uv run grid.py run                          # dolm bench for every run and test set
+uv run grid.py speed                        # a short speed pass, one model at a time
 uv run --group comet grid.py score --comet  # chrF++, BLEU and COMET-22
 uv run grid.py table                        # results/table.md, results/summary.json
 ```
@@ -56,6 +57,26 @@ and the model files imported. It skips finished runs and resumes interrupted
 ones, so you can stop it and start it again. Hypotheses and timings land in
 `runs/`, which git ignores; the table and the summary in `results/` get
 committed.
+
+Quality and speed come from separate passes. On the reference laptop (a
+ThinkPad P15 Gen 1) the GPU runs at about 88 W until it reaches 84 to 87 °C,
+which takes 7 to 30 minutes. Then it drops to its P5 state, with the memory
+clock at 810 MHz instead of 6000, and it stays there as long as the load
+lasts, even after it has cooled back down to the 50s. Decoding speed follows
+memory bandwidth, so the models that fit on the GPU entirely ran six to
+seven times slower than on a cool one. The translations don't change, since
+decoding is greedy, but the timings from the hours-long `run` pass are
+useless.
+
+`grid.py speed` measures each run on the first 30 segments of the WMT24++ set,
+which takes a few minutes per model. Before each one it waits until
+`nvidia-smi` reports 60 °C or less, and while dolm runs it samples the GPU
+every two seconds into `runs/_speed/<run>/gpu.json`. A run counts as
+throttled if the GPU was busy while its memory clock sat below 90% of the
+top clock, and the table marks its speed that way. `grid.py sweep` waits and
+watches the same way. The table takes tok/s, first token, peak VRAM and load
+time from the speed pass when there is one. The `[speed]` table in
+`grid.toml` sets the segment count and the temperature.
 
 COMET needs the `comet` dependency group: PyTorch with CUDA 12.6 on Windows,
 plus `unbabel-comet`. The first scoring run downloads the COMET checkpoint and

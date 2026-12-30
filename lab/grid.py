@@ -2,6 +2,7 @@
 
     uv run grid.py sweep tg12b-q4_k_m 24 28 32 36   # find the GPU layer count
     uv run grid.py run                               # dolm bench, every run x test set
+    uv run grid.py speed                             # a short speed pass on a cool GPU
     uv run --group comet grid.py score --comet       # chrF++, BLEU, COMET-22
     uv run grid.py table                             # results/table.md and summary.json
 
@@ -11,6 +12,13 @@ resumes interrupted runs and skips finished ones, so it's safe to start again
 after a crash or a reboot. `score` only rescores a run whose hypotheses
 changed. `table` reads nothing but the files in runs/.
 
+Quality and speed come from different passes. The reference laptop's GPU
+drops to a slow clock state after a few minutes of full load and stays there
+until the load stops, so the hours-long `run` pass can't be trusted for speed.
+`speed` and `sweep` wait for the GPU to cool down before each model and watch
+its clocks through nvidia-smi while dolm runs. The table takes speed, first
+token, peak VRAM and load time from the speed pass when there is one.
+
 The test sets must be in data/ first: `uv run testsets.py fetch`.
 """
 
@@ -19,8 +27,11 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
+import threading
+import time
 import tomllib
 from pathlib import Path
 
@@ -82,6 +93,122 @@ def bench(dolm: Path, model: str, pair: str, testset: Path, out: Path, extra: li
     subprocess.run(cmd, check=True, cwd=ROOT)
 
 
+GPU_QUERY = "temperature.gpu,pstate,clocks.sm,clocks.mem,clocks.max.mem,utilization.gpu,power.draw"
+
+
+def parse_gpu_line(line: str) -> dict | None:
+    """One line of `nvidia-smi --query-gpu=<GPU_QUERY> --format=csv,noheader,nounits`."""
+    parts = [p.strip() for p in line.split(",")]
+    if len(parts) != 7:
+        return None
+
+    def num(s: str) -> float | None:
+        try:
+            return float(s)
+        except ValueError:
+            return None
+
+    temp, pstate, sm, mem, mem_max, util, power = parts
+    return {
+        "temp_c": num(temp),
+        "pstate": pstate,
+        "sm_mhz": num(sm),
+        "mem_mhz": num(mem),
+        "mem_max_mhz": num(mem_max),
+        "util_pct": num(util),
+        "power_w": num(power),
+    }
+
+
+def gpu_sample() -> dict | None:
+    """The first GPU's state right now, or None without a working nvidia-smi."""
+    try:
+        out = subprocess.run(
+            ["nvidia-smi", f"--query-gpu={GPU_QUERY}", "--format=csv,noheader,nounits"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=True,
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    lines = out.strip().splitlines()
+    return parse_gpu_line(lines[0]) if lines else None
+
+
+def cool_down(below: float, timeout: float = 900, poll: float = 10) -> None:
+    """Wait until the GPU is at `below` degrees C or cooler."""
+    start = time.monotonic()
+    while True:
+        s = gpu_sample()
+        if s is None or s["temp_c"] is None:
+            print("no reading from nvidia-smi, so not waiting for the GPU to cool down", flush=True)
+            return
+        if s["temp_c"] <= below:
+            return
+        if time.monotonic() - start >= timeout:
+            print(f"GPU still at {s['temp_c']:.0f} C after {timeout / 60:.0f} min, going on anyway", flush=True)
+            return
+        print(f"GPU at {s['temp_c']:.0f} C, waiting for {below:.0f} C", flush=True)
+        time.sleep(poll)
+
+
+def gpu_summary(samples: list[dict]) -> dict:
+    """What the GPU did during a run. It counts as throttled if it was busy
+    while its memory ran below 90% of the top memory clock, since decoding
+    speed follows memory bandwidth."""
+    busy = [s for s in samples if (s.get("util_pct") or 0) >= 50]
+    slow = [
+        s
+        for s in busy
+        if s.get("mem_mhz") is not None
+        and s.get("mem_max_mhz")
+        and s["mem_mhz"] < 0.9 * s["mem_max_mhz"]
+    ]
+    temps = [s["temp_c"] for s in samples if s.get("temp_c") is not None]
+    return {
+        "samples": len(samples),
+        "busy_samples": len(busy),
+        "throttled_samples": len(slow),
+        "throttled": bool(slow),
+        "max_temp_c": max(temps) if temps else None,
+        "pstates": sorted({s["pstate"] for s in samples if s.get("pstate")}),
+    }
+
+
+class GpuWatch:
+    """Samples the GPU in the background while a block runs."""
+
+    def __init__(self, every: float = 2.0):
+        self.every = every
+        self.samples: list[dict] = []
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+
+    def _loop(self) -> None:
+        while not self._stop.is_set():
+            s = gpu_sample()
+            if s is not None:
+                self.samples.append(s)
+            self._stop.wait(self.every)
+
+    def __enter__(self) -> GpuWatch:
+        self._thread.start()
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self._stop.set()
+        self._thread.join()
+
+    def summary(self) -> dict:
+        return gpu_summary(self.samples)
+
+
+def speed_settings(grid: dict) -> tuple[int, float]:
+    speed = grid.get("speed", {})
+    return int(speed.get("segments", 30)), float(speed.get("cool_below_c", 60))
+
+
 def finished(out: Path, testset: Path) -> bool:
     run_file = out / "run.json"
     if not run_file.exists():
@@ -122,26 +249,68 @@ def cmd_sweep(grid: dict, dolm: Path, run_name: str, layers: list[int], limit: i
     if run is None:
         raise SystemExit(f"no run {run_name!r} in grid.toml")
     testset = DATA / f"{MAIN['en-de']}.jsonl"
+    _, below = speed_settings(grid)
     rows = []
     for n in layers:
         out = RUNS / "_sweep" / run_name / f"layers-{n}"
+        # A resumed try would mix two GPU states, so every try starts over.
+        if out.exists():
+            shutil.rmtree(out)
         extra = ["--context", str(grid["context"]), "--max-tokens", str(grid["max_tokens"])]
         extra += ["--gpu-layers", str(n), "--limit", str(limit)]
-        if (out / "hypotheses.jsonl").exists():
-            extra.append("--resume")
+        cool_down(below)
         try:
-            bench(dolm, run["model"], "en-de", testset, out, extra)
+            with GpuWatch() as watch:
+                bench(dolm, run["model"], "en-de", testset, out, extra)
         except subprocess.CalledProcessError:
-            rows.append((n, None, None, None))
+            rows.append((n, None, None, None, None))
             continue
         t = json.loads((out / "run.json").read_text(encoding="utf-8"))["totals"]
-        rows.append((n, t["tokens_per_second"], t["first_token_ms_median"], t["peak_vram_bytes"]))
-    print(f"\n{'layers':>6}  {'tok/s':>7}  {'first token':>11}  {'peak VRAM':>9}")
-    for n, tps, ttft, vram in rows:
+        rows.append(
+            (n, t["tokens_per_second"], t["first_token_ms_median"], t["peak_vram_bytes"], watch.summary())
+        )
+    print(f"\n{'layers':>6}  {'tok/s':>7}  {'first token':>11}  {'peak VRAM':>9}  GPU")
+    for n, tps, ttft, vram, gpu in rows:
         if tps is None:
             print(f"{n:>6}  failed")
             continue
-        print(f"{n:>6}  {tps:>7.1f}  {ttft:>8.0f} ms  {gib(vram):>9}")
+        print(f"{n:>6}  {tps:>7.1f}  {ttft:>8.0f} ms  {gib(vram):>9}  {gpu_note(gpu)}")
+    return 0
+
+
+def gpu_note(gpu: dict | None) -> str:
+    if not gpu or not gpu["samples"]:
+        return "no readings"
+    return "throttled" if gpu["throttled"] else "ok"
+
+
+def cmd_speed(grid: dict, dolm: Path, only: list[str]) -> int:
+    """Measure every run on the first segments of the main en-de set, each on
+    a cool GPU."""
+    segments, below = speed_settings(grid)
+    testset = DATA / f"{MAIN['en-de']}.jsonl"
+    if not testset.exists():
+        raise SystemExit(f"{testset} is missing; run `uv run testsets.py fetch` first")
+    for r in grid["run"]:
+        if only and r["name"] not in only:
+            continue
+        out = RUNS / "_speed" / r["name"]
+        if (out / "run.json").exists() and (out / "gpu.json").exists():
+            print(f"{r['name']}: measured already")
+            continue
+        if out.exists():
+            shutil.rmtree(out)
+        extra = ["--context", str(grid["context"]), "--max-tokens", str(grid["max_tokens"])]
+        extra += ["--limit", str(segments)]
+        if "gpu_layers" in r:
+            extra += ["--gpu-layers", str(r["gpu_layers"])]
+        cool_down(below)
+        with GpuWatch() as watch:
+            bench(dolm, r["model"], "en-de", testset, out, extra)
+        gpu = watch.summary()
+        (out / "gpu.json").write_text(json.dumps(gpu, indent=2) + "\n", encoding="utf-8")
+        hottest = "" if gpu["max_temp_c"] is None else f", up to {gpu['max_temp_c']:.0f} C"
+        print(f"{r['name']}: GPU {gpu_note(gpu)}{hottest}", flush=True)
     return 0
 
 
@@ -195,6 +364,13 @@ def collect(grid: dict) -> list[dict]:
                 else {}
             )
             entry["sets"][name] = {"run": run, "scores": scores}
+        speed = RUNS / "_speed" / r["name"]
+        if (speed / "run.json").exists():
+            gpu = speed / "gpu.json"
+            entry["speed"] = {
+                "run": json.loads((speed / "run.json").read_text(encoding="utf-8")),
+                "gpu": json.loads(gpu.read_text(encoding="utf-8")) if gpu.exists() else None,
+            }
         out.append(entry)
     return out
 
@@ -225,7 +401,9 @@ def render(entries: list[dict]) -> str:
         if not sets:
             continue
         any_run = next(iter(sets.values()))["run"]
-        model, load = any_run["model"], any_run.get("load") or {}
+        speed_pass = e.get("speed")
+        model = any_run["model"]
+        load = (speed_pass["run"] if speed_pass else any_run).get("load") or {}
 
         def score(name: str, key: str):
             s = sets.get(name, {}).get("scores", {})
@@ -237,9 +415,16 @@ def render(entries: list[dict]) -> str:
             " / ".join(cell(v, "{:.3f}") for v in inhouse) if any(v is not None for v in inhouse) else ""
         )
         cut = [s["scores"].get("cut_short") for s in sets.values() if s.get("scores")]
-        speed = sets.get(MAIN["en-de"], {}).get("run", {}).get("totals", {})
-        peaks = [s["run"]["totals"].get("peak_vram_bytes") for s in sets.values()]
+        if speed_pass:
+            speed = speed_pass["run"].get("totals", {})
+            peaks = [speed.get("peak_vram_bytes")]
+        else:
+            speed = sets.get(MAIN["en-de"], {}).get("run", {}).get("totals", {})
+            peaks = [s["run"]["totals"].get("peak_vram_bytes") for s in sets.values()]
         peaks = [p for p in peaks if p is not None]
+        tps = cell(speed.get("tokens_per_second"))
+        if speed_pass and (speed_pass.get("gpu") or {}).get("throttled") and tps:
+            tps += " (throttled)"
         layers = f"{load.get('gpu_layers', '')}/{load.get('layers', '')}" if load else ""
         row = [
             e["name"],
@@ -251,7 +436,7 @@ def render(entries: list[dict]) -> str:
             cell(score(MAIN["de-en"], "comet22"), "{:.3f}"),
             inhouse_cell,
             str(sum(cut)) if cut else "",
-            cell(speed.get("tokens_per_second")),
+            tps,
             cell(speed.get("first_token_ms_median"), "{:.0f} ms"),
             gib(max(peaks)) if peaks else "",
             cell(load.get("load_ms"), "{:.0f} ms"),
@@ -271,7 +456,10 @@ def summary(entries: list[dict]) -> dict:
                 for k, v in s["scores"].items()
             }
             sets[name] = {"run": s["run"], "scores": scores}
-        out.append({"name": e["name"], "model": e["model"], "sets": sets})
+        item = {"name": e["name"], "model": e["model"], "sets": sets}
+        if "speed" in e:
+            item["speed"] = e["speed"]
+        out.append(item)
     return {"runs": out}
 
 
@@ -294,6 +482,8 @@ def main() -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("run", help="benchmark every run on every test set")
     p.add_argument("only", nargs="*", help="only these runs")
+    p = sub.add_parser("speed", help="measure speed on a cool GPU, one short run each")
+    p.add_argument("only", nargs="*", help="only these runs")
     p = sub.add_parser("sweep", help="try GPU layer counts for one run")
     p.add_argument("run")
     p.add_argument("layers", nargs="+", type=int)
@@ -309,6 +499,8 @@ def main() -> int:
     dolm = (args.dolm or default_dolm()).resolve()
     if args.command == "run":
         return cmd_run(grid, dolm, args.only)
+    if args.command == "speed":
+        return cmd_speed(grid, dolm, args.only)
     if args.command == "sweep":
         return cmd_sweep(grid, dolm, args.run, args.layers, args.limit)
     if args.command == "score":
