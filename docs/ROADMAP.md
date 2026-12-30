@@ -165,6 +165,8 @@ on this machine.
 **Deliverable.** The table: rows are model and quantization, columns are chrF++
 and COMET per direction, tokens per second, time to first token, and VRAM. The
 default model and a "quality mode" model are chosen from it, in writing.
+(Phase 1 chose Hy-MT2 7B Q4_K_M and left the quality mode empty;
+`DESIGN_DECISIONS.md` explains why.)
 
 **Done when.**
 - The whole table regenerates from `lab/` plus `dolm bench` on a clean checkout.
@@ -183,7 +185,8 @@ Machine Translation Systems*.
 ## Phase 2: Long texts
 
 **Goal.** Translate a ten-page document without losing structure, numbers or
-names, inside a model that Google tuned for about 2K tokens of input.
+names, inside the model's input budget: 8192 tokens for Hy-MT2, the default,
+and about 2K for TranslateGemma, which stays supported.
 
 **Scope.**
 - `dolm-segment`: split into paragraphs, then sentences, using
@@ -215,7 +218,9 @@ names, inside a model that Google tuned for about 2K tokens of input.
   and after (compared on the parsed tree, not the text).
 - On a document-level test set, chunked translation scores within a stated
   tolerance of sentence-by-sentence translation, and the checkpoint explains why that tolerance is acceptable.
-- A 20-page test document translates end to end with the time recorded.
+- A 20-page test document translates end to end with the time recorded, and
+  with the GPU's clock state logged alongside, since the reference laptop
+  throttles under sustained load (see the Phase 1 checkpoint).
 
 **Non-goals.** DOCX and PDF. Anything but plain text and Markdown waits for
 Phase 6.
