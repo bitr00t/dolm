@@ -13,7 +13,7 @@ runs a language model on your own machine and nowhere else.
 | Phase | Contents                                                                   | State       |
 | ----- | -------------------------------------------------------------------------- | ----------- |
 | 0     | Workspace, verified model loading, prompt formats, llama.cpp in-process, CLI | done        |
-| 1     | Evaluation lab and the model decision                                      | in progress |
+| 1     | Evaluation lab and the model decision                                      | done        |
 | 2     | Long texts: segmentation, placeholders, token budget                       |             |
 | 3     | The desktop app (Tauri 2, Svelte 5)                                        |             |
 | 4     | Confidentiality as a tested property                                       |             |
@@ -44,6 +44,30 @@ Three model families are wired up:
   their hashes.
 - **Gemma 3** (Google, 4B), the general model TranslateGemma 4B was tuned from.
   It's only there as the control in the evaluation.
+
+## Which model
+
+Hy-MT2 7B at Q4_K_M is the default. Phase 1 measured seven builds on 640 test
+segments on the reference laptop, and nothing beat it on quality by more than
+the noise. It scored the best COMET means in both directions, ran at 48.7
+tokens per second and peaked at 4.85 GiB of VRAM. TranslateGemma 4B at Q4_K_M
+is the fastest build, at 75 tokens per second in 3.13 GiB, but scores lower.
+TranslateGemma 12B ties with Hy-MT2 on quality at a sixth of its speed, so
+there's no separate quality mode.
+
+| Model | COMET en-de | COMET de-en | tok/s | Peak VRAM |
+| --- | ---: | ---: | ---: | ---: |
+| Hy-MT2 7B Q4_K_M | 0.831 | 0.899 | 48.7 | 4.85 GiB |
+| Hy-MT2 7B Q6_K | 0.832 | 0.898 | 36.8 | 6.37 GiB |
+| TranslateGemma 12B Q4_K_M | 0.826 | 0.892 | 7.3 | 6.21 GiB |
+| TranslateGemma 12B Q3_K_M | 0.818 | 0.892 | 13.3 | 6.34 GiB |
+| TranslateGemma 4B Q8_0 | 0.811 | 0.889 | 56.7 | 4.65 GiB |
+| TranslateGemma 4B Q4_K_M | 0.811 | 0.887 | 75.0 | 3.13 GiB |
+| Gemma 3 4B Q8_0 (control) | 0.794 | 0.890 | 56.4 | 4.65 GiB |
+
+The full table with chrF++, the in-house sets and the intervals is in
+[`docs/CHECKPOINT.md`](docs/CHECKPOINT.md), and the reasoning in
+[`docs/DESIGN_DECISIONS.md`](docs/DESIGN_DECISIONS.md).
 
 ## Building
 
@@ -83,11 +107,11 @@ cargo clean -p llama-cpp-sys-2
 dolm models list
 
 # Check a model file in models/ against the manifest. Run once per file.
-dolm models import translategemma-4b-q8_0
+dolm models import hy-mt2-7b-q4_k_m
 
 # Translate. Text comes from standard input or --input, the result goes to
 # standard output, and --stats prints timings to standard error.
-"The tenant may terminate the lease." | dolm translate -m translategemma-4b-q8_0 --from en --to de --stats
+"The tenant may terminate the lease." | dolm translate -m hy-mt2-7b-q4_k_m --from en --to de --stats
 ```
 
 `--model mock` swaps in a fake engine that needs no model file, which is handy
