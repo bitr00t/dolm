@@ -82,3 +82,10 @@ COMET needs the `comet` dependency group: PyTorch with CUDA 12.6 on Windows,
 plus `unbabel-comet`. The first scoring run downloads the COMET checkpoint and
 XLM-R from Hugging Face (about 2.3 GB). CometKiwi (`--kiwi`) is gated and
 licensed for non-commercial use only, so it stays opt-in.
+
+On Windows, turn on Developer Mode (Settings > System > For developers) before
+the first scoring run. The Hugging Face cache stores files as symlinks, and
+Windows only lets administrators create those otherwise. `huggingface_hub`
+checks for that, but it downloads with several threads, and one of them can
+try a symlink before the check is done. The download then fails with
+`WinError 1314`.
