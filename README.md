@@ -14,7 +14,7 @@ runs a language model on your own machine and nowhere else.
 | ----- | -------------------------------------------------------------------------- | ----------- |
 | 0     | Workspace, verified model loading, prompt formats, llama.cpp in-process, CLI | done        |
 | 1     | Evaluation lab and the model decision                                      | done        |
-| 2     | Long texts: segmentation, placeholders, token budget                       |             |
+| 2     | Long texts: segmentation, placeholders, token budget                       | in progress |
 | 3     | The desktop app (Tauri 2, Svelte 5)                                        |             |
 | 4     | Confidentiality as a tested property                                       |             |
 | 5     | Terminology and consistency                                                |             |
@@ -112,7 +112,22 @@ dolm models import hy-mt2-7b-q4_k_m
 # Translate. Text comes from standard input or --input, the result goes to
 # standard output, and --stats prints timings to standard error.
 "The tenant may terminate the lease." | dolm translate -m hy-mt2-7b-q4_k_m --from en --to de --stats
+
+# A whole document. A .md file is read as Markdown, anything else as plain
+# text; --format overrides that. Warnings about the result go to standard
+# error with line numbers, and --report writes them to a JSON file.
+dolm translate -m hy-mt2-7b-q4_k_m --from de --to en -i vertrag.md > contract.md
 ```
+
+Long texts go through a pipeline. It cuts the text into paragraphs (or, in
+Markdown, headings, list items and table cells), packs whole sentences into
+chunks that fit the model, and swaps URLs, e-mail addresses, IBANs, code and
+strings that spell a model's control tokens for placeholders while the model
+works. Markup, code blocks and blank lines never reach the model. After each
+chunk it checks that every placeholder came back, that the numbers match and
+that nothing got much shorter, and it warns about anything that didn't.
+`--sentences`, `--chunk-tokens` and `--context-tokens` change how it chunks;
+`dolm translate --help` lists them.
 
 `--model mock` swaps in a fake engine that needs no model file, which is handy
 for trying the command line out.

@@ -441,3 +441,137 @@ The 12B models got their GPU layer counts (28 for Q4_K_M, 38 for Q3_K_M) from
 sweeps that ran before `grid.py` knew about the throttling, and some tries may
 have run throttled. Neither 12B build wins on quality, so a better layer count
 wouldn't change the decision, and the sweeps weren't repeated.
+
+---
+
+## Phase 2
+
+### New dependencies
+
+- `unicode-segmentation` (1.14) in `dolm-segment`: the Unicode sentence
+  boundary rules (UAX #29). Writing those tables by hand would be busywork,
+  and they're the part of sentence splitting that isn't language knowledge.
+  The abbreviation list on top of them is written here.
+- `pulldown-cmark` (0.13, default features off) in `dolm-segment`: a
+  CommonMark parser with source offsets for every event. Markdown parsing
+  is a project of its own; deciding which parts of a parsed document go to
+  the model is the part that's written here.
+- `dolm-engine` in `dolm-segment` without its default features, so the
+  segmentation crate builds and tests without llama.cpp.
+- Dev only: `serde_json` in `dolm-segment`, for the test that reads the
+  lab's protection sets.
+
+Neither new crate opens a socket or reads a file.
+
+### The pieces cover the source byte for byte
+
+Every splitter returns pieces that tile its input: text to translate and text
+to keep, in order, with nothing added or dropped. Reassembly is then just
+concatenation, and the property tests can check the strongest claim there is:
+with an engine that echoes its input, the whole pipeline returns the source
+unchanged, masking, chunking and line prefixes included.
+
+### A paragraph is the largest unit
+
+Chunks never cross a paragraph, a heading or a table cell, even when two
+short paragraphs would fit in one prompt. A model that gets two paragraphs
+may merge them, and then there's no telling which output belongs to which
+source. Inside a paragraph, sentences get packed up to the budget. The
+document-level lab run compares that with one sentence per chunk.
+
+### Numbers and dates get checked, not masked
+
+The roadmap planned to mask numbers with units and dates. They can't go to the
+model as placeholders, because a correct translation changes them: "13.2 g/dL"
+is "13,2 g/dL" in German, and "14 March 2027" is "14. März 2027". Phase 1's
+in-house references do exactly that.
+
+So the pipeline reads every number in the source and in the translation, each
+the way its own language writes numbers, and compares the two as values. A
+numeric date counts as its parts and a month name as its number, so
+"14.03.2027" and "March 14, 2027" match. A number the target language can't
+read gets a second try in the other language's convention: a model that
+leaves "1.250,50" alone in English hasn't changed the value. "1,250" is the
+exception. In English it reads as 1250, and a German 1,25 written that way in
+an English text would mislead a reader, so it gets flagged. A mismatch never
+stops the translation; it becomes a flag.
+
+### Control tokens stay masked, even in the second pass
+
+When a placeholder goes missing, the chunk goes through again with the
+protected spans written out. Control-token strings are the exception. They
+stay placeholders in the second pass, and they never appear in the context
+either, because the failure they cause (the model emits the real token and
+stops) is worse than a lost placeholder. If their placeholder gets lost
+twice, the flag says so and the output lacks them.
+
+### Placeholder look-alikes get masked too
+
+Text that already looks like a placeholder, in any of the four styles, is
+protected like a URL. Otherwise a translation file's own `{0}` or `<x1/>`
+would read as one of dolm's placeholders on the way back. Matching on the way
+back tolerates the two changes models make most: spaces inside the brackets
+and, for `<x1/>`, a capital X.
+
+### The chunk gets a third of the room
+
+A job needs room for the prompt template, the context, the chunk and the
+answer. The answer limit is twice the chunk plus 32 tokens: German runs longer
+than English in tokens, and a short chunk still gets room to finish. So the
+chunk gets a third of what's left after template, context and that slack,
+capped by `--chunk-tokens`. With Hy-MT2 in a 2048-token window and 256 tokens
+of context that leaves a little under 600 tokens, more than the provisional
+cap of 512. The cap
+on the answer also stops a model that loops, which a fixed cap per document
+couldn't.
+
+### Context comes from the source
+
+Hy-MT2's model card documents a prompt with background information. dolm puts
+the source text that precedes the chunk there, trimmed from the front to
+`--context-tokens`, with protected spans written out and control tokens
+left out. The translation of the preceding text would carry the model's own
+mistakes forward, and the source is what a human translator rereads.
+TranslateGemma's format has no such slot, so the engine reports that it takes
+no context and the pipeline doesn't send any. The golden fixtures cover the
+context prompt the same way as the others.
+
+### Markdown: emphasis stays in the text
+
+Headings, list markers, table pipes, code blocks and HTML blocks stay out of
+the model's sight. Emphasis can't: it wraps words, and the words move during
+translation. So `*` and `_` go to the model with the text, and the pipeline
+compares the parsed structure of source and translation afterwards, unit by
+unit and for the whole document. Link targets, code spans and inline HTML go
+as placeholders. One case breaks: a link written `[text]` or `[text][]` uses
+its text as the reference label, so translating the text breaks the link.
+The structure check flags it.
+
+### Streaming per unit
+
+The sink gets a unit's translation once all its chunks are back and checked,
+not token by token. Placeholders only get resolved once a chunk is complete,
+and a second pass would have to take back text that was already shown.
+Cancellation still stops between tokens, since the engine checks for it before
+every token, and the result holds every unit that finished.
+
+### Flags instead of failures
+
+A lost placeholder, a changed number, a translation under half the length of
+its source, a structure change or a chunk that hit its token limit each
+become a flag with the unit's position in the source. The CLI prints them
+with line numbers and never quotes the text. Failing the whole document over
+one paragraph would be worse for the person reading it, and the app in
+Phase 3 can show the flags next to the paragraphs they're about.
+
+### Settings the lab decides
+
+The chunk cap (512 tokens), the placeholder style (`[[1]]`) and context (off)
+are placeholders until the Phase 2 lab run. `lab/phase2.py` measures all
+three, and the checkpoint records what it picked.
+
+### The engine error for long inputs
+
+Phase 0's `TooLong` error said splitting would come in Phase 2. It now says
+the document pipeline splits longer texts. The engine still refuses an input
+over the family's budget; only callers that skip the pipeline can hit it.
