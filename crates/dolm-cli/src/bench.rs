@@ -408,7 +408,8 @@ fn totals(hyps: &[Hypothesis]) -> Totals {
         first.extend(h.first_token_ms);
         t.peak_vram_bytes = t.peak_vram_bytes.max(h.vram_bytes);
     }
-    let rate = |tokens: u64, ms: f64| (tokens > 0 && ms > 0.0).then(|| tokens as f64 * 1000.0 / ms);
+    let rate =
+        |tokens: u64, ms: f64| (tokens > 0 && ms > 0.0).then_some(tokens as f64 * 1000.0 / ms);
     t.prompt_tokens_per_second = rate(t.prompt_tokens, prompt_ms);
     t.tokens_per_second = rate(t.generated_tokens, generate_ms);
     first.sort_by(f64::total_cmp);
