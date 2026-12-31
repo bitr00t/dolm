@@ -19,7 +19,12 @@ FLORES+ is gated: accept the terms on its Hugging Face page and run
 sit in testsets/ as plain files.
 
 Every built file has one JSON object per line with `id`, `source`,
-`reference` and `domain`, keys sorted, so the hash is stable.
+`reference` and `domain`, keys sorted, so the hash is stable. Two fields are
+optional: `document` groups the segments of a document-level set, and `keep`
+lists the strings a protection set expects back verbatim.
+
+A document-level set draws whole documents instead of segments: its sample
+names how many documents to take from each domain.
 """
 
 from __future__ import annotations
@@ -40,11 +45,15 @@ DATA = LAB / "data"
 NEEDS_PIN = 2
 
 
+FIELDS = ("id", "source", "reference", "domain")
+OPTIONAL = ("document", "keep")
+
+
 def canonical(rows: list[dict]) -> bytes:
     """The bytes a set is hashed and stored as."""
     lines = [
         json.dumps(
-            {k: row[k] for k in ("id", "source", "reference", "domain")},
+            {k: row[k] for k in FIELDS + OPTIONAL if k in FIELDS or k in row},
             ensure_ascii=False,
             sort_keys=True,
         )
@@ -84,7 +93,26 @@ def stratified_sample(rows: list[dict], k: int, seed: int) -> list[str]:
     return [row["id"] for row in rows if row["id"] in chosen]
 
 
-def load_wmt24pp(path: Path) -> list[dict]:
+def document_sample(rows: list[dict], per_domain: dict[str, int], seed: int) -> list[str]:
+    """Pick whole documents: `per_domain[d]` of them from domain `d`.
+
+    The draw comes from `random.Random(seed)` over the sorted document ids of
+    each domain, domains in name order. The result holds the ids of every
+    segment in the chosen documents, in the order of `rows`.
+    """
+    docs: dict[str, set[str]] = defaultdict(set)
+    for row in rows:
+        docs[row["domain"]].add(row["document"])
+    rng = random.Random(seed)
+    chosen: set[str] = set()
+    for d in sorted(per_domain):
+        if per_domain[d] > len(docs[d]):
+            raise ValueError(f"domain {d!r} has only {len(docs[d])} documents")
+        chosen.update(rng.sample(sorted(docs[d]), per_domain[d]))
+    return [row["id"] for row in rows if row["document"] in chosen]
+
+
+def load_wmt24pp(path: Path, documents: bool = False) -> list[dict]:
     rows = []
     for line in path.read_text(encoding="utf-8").splitlines():
         r = json.loads(line)
@@ -92,14 +120,15 @@ def load_wmt24pp(path: Path) -> list[dict]:
         # broken don't belong in a test set.
         if r["domain"] == "canary" or r["is_bad_source"]:
             continue
-        rows.append(
-            {
-                "id": str(r["segment_id"]),
-                "source": r["source"],
-                "reference": r["target"],
-                "domain": r["domain"],
-            }
-        )
+        row = {
+            "id": str(r["segment_id"]),
+            "source": r["source"],
+            "reference": r["target"],
+            "domain": r["domain"],
+        }
+        if documents:
+            row["document"] = r["document_id"]
+        rows.append(row)
     return rows
 
 
@@ -140,7 +169,8 @@ def download(spec: dict, name: str) -> Path:
 def rows_for(spec: dict) -> list[dict]:
     kind = spec["kind"]
     if kind == "wmt24pp":
-        return load_wmt24pp(download(spec, spec["files"]["data"]))
+        documents = "documents" in spec.get("sample", {})
+        return load_wmt24pp(download(spec, spec["files"]["data"]), documents)
     if kind == "flores":
         return load_flores(
             download(spec, spec["files"]["source"]), download(spec, spec["files"]["reference"])
@@ -161,7 +191,11 @@ def build(spec: dict) -> tuple[list[dict], bool]:
         if missing:
             raise ValueError(f"{spec['name']}: ids not in the data: {missing[:5]}")
         return [by_id[i] for i in spec["ids"]], False
-    ids = stratified_sample(rows, spec["sample"]["size"], spec["sample"]["seed"])
+    sample = spec["sample"]
+    if "documents" in sample:
+        ids = document_sample(rows, sample["documents"], sample["seed"])
+    else:
+        ids = stratified_sample(rows, sample["size"], sample["seed"])
     keep = set(ids)
     return [r for r in rows if r["id"] in keep], True
 

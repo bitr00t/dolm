@@ -656,6 +656,44 @@
       "license": "MIT",
       "note": "The German counterpart of inhouse-en-de, written separately rather than translated from it.",
       "sha256": "67f52db01106066d326c1d0b5af5eb0622e6114988c8ce6dcad179ba6cd206c5"
+    },
+    {
+      "name": "wmt24pp-en-de-docs",
+      "pair": "en-de",
+      "kind": "wmt24pp",
+      "repo": "google/wmt24pp",
+      "revision": "fd7405c06494bc66a57b25f55d217a72f96e60dc",
+      "files": {
+        "data": "en-de_DE.jsonl"
+      },
+      "license": "Apache-2.0",
+      "note": "Whole documents for Phase 2: the segments of each chosen document in order, bad sources left out. Speech documents are single segments, so they aren't drawn.",
+      "sample": {
+        "documents": {
+          "literary": 3,
+          "news": 6,
+          "social": 6
+        },
+        "seed": 20270201
+      }
+    },
+    {
+      "name": "protect-en-de",
+      "pair": "en-de",
+      "kind": "local",
+      "file": "testsets/protect-en-de.jsonl",
+      "license": "MIT",
+      "note": "Written for dolm's Phase 2: URLs, e-mail addresses, IBANs with valid check digits, code spans, control-token strings and placeholder look-alikes. `keep` lists what must come back verbatim.",
+      "sha256": "f4e53867fbafc576d7b62e0b00057c421b477c944b58da78a3d90f9c6f50d980"
+    },
+    {
+      "name": "protect-de-en",
+      "pair": "de-en",
+      "kind": "local",
+      "file": "testsets/protect-de-en.jsonl",
+      "license": "MIT",
+      "note": "The German counterpart of protect-en-de, written separately.",
+      "sha256": "a5b816159d616b2af7516f31fcb4e960162faa95c9f92b8ebed11004f4c70b72"
     }
   ]
 }

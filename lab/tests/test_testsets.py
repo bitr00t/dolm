@@ -48,6 +48,28 @@ def test_canonical_bytes_ignore_key_order_and_extra_fields():
     assert testsets.canonical([a]).decode("utf-8").endswith('"source": "Grüße"}\n')
 
 
+def test_canonical_bytes_keep_the_optional_fields():
+    a = {"id": "1", "source": "s", "reference": "r", "domain": "d", "document": "x", "keep": ["s"]}
+    line = json.loads(testsets.canonical([a]))
+    assert line["document"] == "x" and line["keep"] == ["s"]
+
+
+def test_document_sample_takes_whole_documents():
+    data = []
+    for d, docs in {"news": 4, "social": 3}.items():
+        for doc in range(docs):
+            data += [
+                {"id": f"{d}{doc}-{i}", "domain": d, "document": f"{d}{doc}"} for i in range(3)
+            ]
+    ids = testsets.document_sample(data, {"news": 2, "social": 1}, seed=5)
+    assert ids == testsets.document_sample(data, {"news": 2, "social": 1}, seed=5)
+    docs = {i.split("-")[0] for i in ids}
+    assert len(ids) == 9 and len(docs) == 3
+    assert ids == [r["id"] for r in data if r["id"] in set(ids)]
+    with pytest.raises(ValueError):
+        testsets.document_sample(data, {"social": 4}, seed=5)
+
+
 def test_wmt24pp_drops_the_canary_and_bad_sources(tmp_path):
     lines = [
         {"lp": "en-de_DE", "domain": "canary", "document_id": "c", "segment_id": 0,
@@ -62,6 +84,7 @@ def test_wmt24pp_drops_the_canary_and_bad_sources(tmp_path):
     assert testsets.load_wmt24pp(path) == [
         {"id": "1", "source": "Hi", "reference": "Hallo", "domain": "news"}
     ]
+    assert testsets.load_wmt24pp(path, documents=True)[0]["document"] == "d"
 
 
 def test_flores_pairs_both_sides_by_id(tmp_path):

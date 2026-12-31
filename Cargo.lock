@@ -393,6 +393,7 @@ dependencies = [
  "dolm-engine",
  "proptest",
  "pulldown-cmark",
+ "serde_json",
  "unicode-segmentation",
 ]
 
