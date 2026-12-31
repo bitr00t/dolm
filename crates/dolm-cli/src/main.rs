@@ -1,9 +1,12 @@
 //! `dolm`, the command line.
 //!
-//! Phase 0 needs three things from it: translate a text with a verified model,
-//! manage the models directory, and report what a run cost. The desktop app
-//! arrives in Phase 3 and uses the same crates underneath.
+//! It translates a text with a verified model, manages the models directory,
+//! and benchmarks a model on a test set for the evaluation lab. The desktop
+//! app arrives in Phase 3 and uses the same crates underneath.
 
+mod bench;
+#[cfg(feature = "llama")]
+mod load;
 mod models;
 mod translate;
 
@@ -43,6 +46,8 @@ enum Command {
     /// List, import and inspect models.
     #[command(subcommand)]
     Models(models::Command),
+    /// Translate a test set and record the output and the timings.
+    Bench(bench::Args),
 }
 
 fn main() -> ExitCode {
@@ -50,6 +55,7 @@ fn main() -> ExitCode {
     let result = match cli.command {
         Command::Translate(args) => translate::run(&cli.manifest, &cli.models_dir, args),
         Command::Models(cmd) => models::run(&cli.manifest, &cli.models_dir, cmd),
+        Command::Bench(args) => bench::run(&cli.manifest, &cli.models_dir, args),
     };
     match result {
         Ok(code) => code,

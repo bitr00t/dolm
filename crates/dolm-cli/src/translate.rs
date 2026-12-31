@@ -109,13 +109,8 @@ fn load_engine(manifest: &Path, models_dir: &Path, args: &Args) -> Result<Box<dy
 
 #[cfg(feature = "llama")]
 fn load_llama(manifest: &Path, models_dir: &Path, args: &Args) -> Result<Box<dyn Engine>> {
-    use dolm_engine::{EngineConfig, LlamaEngine};
-
-    let manifest = dolm_models::Manifest::load(manifest)?;
-    let entry = crate::models::entry(&manifest, &args.model)?;
-    let path = models_dir.join(&entry.file);
-    dolm_models::verify::check(entry, &path)
-        .with_context(|| format!("model {} isn't ready", entry.id))?;
+    use crate::load::gib;
+    use dolm_engine::EngineConfig;
 
     let config = EngineConfig {
         gpu_layers: args.gpu_layers,
@@ -123,7 +118,7 @@ fn load_llama(manifest: &Path, models_dir: &Path, args: &Args) -> Result<Box<dyn
         threads: args.threads,
         llama_logs: args.llama_logs,
     };
-    let engine = LlamaEngine::load(&path, entry.family, config)?;
+    let engine = crate::load::verified(manifest, models_dir, &args.model, config)?.engine;
     if args.stats {
         let load = engine.load_info();
         eprintln!("load:             {:.0} ms", load.load_ms);
@@ -168,9 +163,4 @@ fn print_stats(t: &Translation) {
         rate(t.stats.tokens_per_second())
     );
     eprintln!("finished:         {:?}", t.finish);
-}
-
-#[cfg(feature = "llama")]
-fn gib(bytes: u64) -> f64 {
-    bytes as f64 / f64::from(1u32 << 30)
 }

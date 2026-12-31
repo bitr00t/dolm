@@ -4,3 +4,6 @@
 *.verified
 __pycache__/
 .venv/
+/lab/data
+/lab/runs
+.pytest_cache/

@@ -31,6 +31,12 @@ pub enum Family {
     /// Tencent's Hy-MT2 (1.8B, 7B).
     #[serde(rename = "hy-mt2")]
     HyMt2,
+    /// Google's general Gemma 3 instruction models. TranslateGemma is a
+    /// fine-tune of Gemma 3, so dolm runs this family with TranslateGemma's
+    /// exact prompt and uses it as the control in the Phase 1 evaluation: same
+    /// base, same tokens in, only the fine-tuning differs.
+    #[serde(rename = "gemma3")]
+    Gemma3,
 }
 
 /// One piece of a prompt.
@@ -107,6 +113,15 @@ const TRANSLATEGEMMA: FormatSpec = FormatSpec {
     template_sha256: Some("5e85514635b80a62b64c9982810bfdfbdd482be9a59ed12c25ded2bf3aabddaf"),
 };
 
+// Same stop token and budget as TranslateGemma, so the comparison only
+// varies the weights. The template hash is Gemma 3's own chat template.
+const GEMMA3: FormatSpec = FormatSpec {
+    stop: &["<end_of_turn>"],
+    trust_model_eog: true,
+    context_tokens: 2048,
+    template_sha256: Some("7de1c58e208eda46e9c7f86397df37ec49883aeece39fb961e0a6b24088dd3c4"),
+};
+
 const HY_MT2: FormatSpec = FormatSpec {
     stop: &["<|eos|>", "<|extra_5|>"],
     trust_model_eog: false,
@@ -115,10 +130,13 @@ const HY_MT2: FormatSpec = FormatSpec {
 };
 
 impl Family {
+    pub const ALL: [Family; 3] = [Family::TranslateGemma, Family::HyMt2, Family::Gemma3];
+
     pub fn spec(self) -> &'static FormatSpec {
         match self {
             Family::TranslateGemma => &TRANSLATEGEMMA,
             Family::HyMt2 => &HY_MT2,
+            Family::Gemma3 => &GEMMA3,
         }
     }
 
@@ -126,13 +144,18 @@ impl Family {
         match self {
             Family::TranslateGemma => "translategemma",
             Family::HyMt2 => "hy-mt2",
+            Family::Gemma3 => "gemma3",
         }
     }
 
     /// Build the prompt for translating `text` along `pair`.
     pub fn prompt(self, pair: LangPair, text: &SecretText) -> Result<Prompt, PromptError> {
         match self {
-            Family::TranslateGemma => translategemma(pair, text.expose()),
+            // Gemma 3's template wraps a plain user message in the same turn
+            // markers TranslateGemma's does. Given TranslateGemma's
+            // instruction as that message, it renders the same string, which
+            // the golden fixtures for both families confirm.
+            Family::TranslateGemma | Family::Gemma3 => translategemma(pair, text.expose()),
             Family::HyMt2 => hy_mt2(pair, text.expose()),
         }
     }
@@ -214,7 +237,7 @@ mod tests {
 
     #[test]
     fn empty_text_is_refused() {
-        for family in [Family::TranslateGemma, Family::HyMt2] {
+        for family in Family::ALL {
             for text in ["", "   ", "\n\t", "\u{1f}\u{a0}"] {
                 assert_eq!(
                     family.prompt(en_de(), &SecretText::new(text)),
@@ -248,8 +271,19 @@ mod tests {
 
     #[test]
     fn stop_strings_are_listed_for_every_family() {
-        for family in [Family::TranslateGemma, Family::HyMt2] {
+        for family in Family::ALL {
             assert!(!family.spec().stop.is_empty());
+        }
+    }
+
+    #[test]
+    fn the_control_family_sees_translategemmas_prompt() {
+        let text = SecretText::new("  Kündigungsfrist: drei Monate.\n");
+        for pair in [en_de(), en_de().reversed()] {
+            assert_eq!(
+                Family::Gemma3.prompt(pair, &text),
+                Family::TranslateGemma.prompt(pair, &text)
+            );
         }
     }
 }

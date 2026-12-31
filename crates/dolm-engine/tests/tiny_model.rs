@@ -66,7 +66,7 @@ fn loads_and_reports_its_layers() {
 
 #[test]
 fn part_wise_tokens_equal_joined_tokens_for_ordinary_text() {
-    for family in [Family::TranslateGemma, Family::HyMt2] {
+    for family in Family::ALL {
         let Some(engine) = load(family) else { return };
         let text = SecretText::new("The tenant may terminate the lease. Der Mieter kündigt.");
         let prompt = family.prompt(en_de(), &text).unwrap();

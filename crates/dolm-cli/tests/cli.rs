@@ -189,6 +189,101 @@ fn unknown_model_ids_list_the_known_ones() {
         .stderr(predicate::str::contains("known ids: tiny"));
 }
 
+fn testset(dir: &Path) -> Vec<u8> {
+    let bytes = concat!(
+        "{\"id\":\"1\",\"source\":\"guten morgen\",\"reference\":\"good morning\"}\n",
+        "{\"id\":\"2\",\"source\":\"  \"}\n",
+        "{\"id\":\"3\",\"source\":\"bis morgen\"}\n",
+    )
+    .as_bytes()
+    .to_vec();
+    std::fs::write(dir.join("set.jsonl"), &bytes).unwrap();
+    bytes
+}
+
+fn lines(path: &Path) -> Vec<serde_json::Value> {
+    std::fs::read_to_string(path)
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect()
+}
+
+fn bench(dir: &Path, extra: &[&str]) -> Command {
+    let mut cmd = dolm(dir);
+    cmd.args([
+        "bench",
+        "-m",
+        "mock",
+        "--from",
+        "de",
+        "--to",
+        "en",
+        "-i",
+        "set.jsonl",
+        "-o",
+        "run",
+    ])
+    .args(extra);
+    cmd
+}
+
+#[test]
+fn bench_records_every_segment_and_the_totals() {
+    let dir = tempfile::tempdir().unwrap();
+    let bytes = testset(dir.path());
+    bench(dir.path(), &[]).assert().success();
+
+    let hyps = lines(&dir.path().join("run/hypotheses.jsonl"));
+    assert_eq!(hyps.len(), 3);
+    assert_eq!(hyps[0]["hypothesis"], "[de->en] GUTEN MORGEN");
+    assert_eq!(hyps[0]["finish"], "stop");
+    // A bad segment is recorded, not fatal.
+    assert_eq!(hyps[1]["finish"], "error");
+    assert!(
+        hyps[1]["error"]
+            .as_str()
+            .unwrap()
+            .contains("nothing to translate")
+    );
+
+    let run: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.path().join("run/run.json")).unwrap())
+            .unwrap();
+    assert_eq!(run["model"]["id"], "mock");
+    assert_eq!(run["pair"], "de-en");
+    assert_eq!(
+        run["testset"]["sha256"],
+        dolm_models::verify::sha256_hex(&bytes)
+    );
+    assert_eq!(run["totals"]["segments"], 3);
+    assert_eq!(run["totals"]["errors"], 1);
+    assert_eq!(run["totals"]["generated_tokens"], 6);
+}
+
+#[test]
+fn bench_resumes_but_never_overwrites() {
+    let dir = tempfile::tempdir().unwrap();
+    testset(dir.path());
+    bench(dir.path(), &["--limit", "1"]).assert().success();
+    assert_eq!(lines(&dir.path().join("run/hypotheses.jsonl")).len(), 1);
+
+    bench(dir.path(), &[])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("--resume"));
+    bench(dir.path(), &["--resume"])
+        .assert()
+        .success()
+        .stderr(predicate::str::contains("3 segments, 1 already done"));
+
+    let ids: Vec<String> = lines(&dir.path().join("run/hypotheses.jsonl"))
+        .iter()
+        .map(|h| h["id"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(ids, ["1", "2", "3"]);
+}
+
 /// The whole path with a real GGUF file: pin, import, translate. Needs
 /// `DOLM_TINY_MODEL`, like the engine tests.
 #[cfg(feature = "llama")]
@@ -242,4 +337,34 @@ fn pins_imports_and_runs_the_tiny_model() {
         .assert()
         .success()
         .stderr(predicate::str::contains("gpu layers:       0/2"));
+
+    testset(dir.path());
+    dolm(dir.path())
+        .args([
+            "bench",
+            "-m",
+            "tiny",
+            "--from",
+            "de",
+            "--to",
+            "en",
+            "-i",
+            "set.jsonl",
+            "-o",
+            "run",
+            "--gpu-layers",
+            "0",
+            "--max-tokens",
+            "4",
+        ])
+        .assert()
+        .success();
+    let run: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.path().join("run/run.json")).unwrap())
+            .unwrap();
+    let pinned = out[pin_start..].split('"').nth(1).unwrap();
+    assert_eq!(run["model"]["sha256"], pinned);
+    assert_eq!(run["llama_cpp"], dolm_engine::LLAMA_CPP_BUILD);
+    assert_eq!(run["load"]["layers"], 2);
+    assert_eq!(run["totals"]["segments"], 3);
 }

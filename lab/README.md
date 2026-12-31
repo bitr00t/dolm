@@ -4,18 +4,88 @@ Python tooling that supports the Rust code but never ships with it. Nothing in
 here runs inside the app.
 
 Run everything through [uv](https://docs.astral.sh/uv/), which reads
-`pyproject.toml` and `uv.lock` and sets up its own environment:
+`pyproject.toml` and `uv.lock` and sets up its own Python 3.12 environment:
 
 ```powershell
 cd lab
 uv run render_prompts.py
 uv run make_tiny_model.py ..\target\tiny.gguf
+uv run pytest
 ```
 
-| File                 | What it does                                                                 |
-| -------------------- | ---------------------------------------------------------------------------- |
-| `render_prompts.py`  | Renders the golden prompt fixtures through each model's own chat template.  |
-| `make_tiny_model.py` | Writes a tiny random-weight GGUF model for the engine tests.                |
-| `convert/`           | How to build the TranslateGemma GGUF files from Google's official weights.  |
+| File                 | What it does                                                                  |
+| -------------------- | ----------------------------------------------------------------------------- |
+| `render_prompts.py`  | Renders the golden prompt fixtures through each model's own chat template.    |
+| `make_tiny_model.py` | Writes a tiny random-weight GGUF model for the engine tests.                 |
+| `testsets.py`        | Builds the test sets in `data/` from pinned sources and checks their hashes. |
+| `score.py`           | Scores one `dolm bench` run: chrF++, BLEU, and optionally COMET.             |
+| `grid.py`            | Runs the whole candidate grid, scores it, and writes the results table.      |
+| `grid.toml`          | The candidate grid: which models, at which GPU layer counts.                 |
+| `testsets/`          | The test set manifest and the in-house sets.                                 |
+| `convert/`           | How to build the model files from the official weights.                      |
+| `tests/`             | Tests for the scripts above. CI runs them.                                   |
 
-The evaluation harness arrives here in Phase 1.
+## The evaluation
+
+Phase 1 measures every candidate model on four test sets:
+
+| Set             | Direction | Segments | Source                                                     |
+| --------------- | --------- | -------: | ---------------------------------------------------------- |
+| `wmt24pp-en-de` | en→de     |      300 | WMT24++ (Google), post-edited references, Apache 2.0       |
+| `flores-de-en`  | de→en     |      300 | FLORES+ devtest, CC BY-SA 4.0, gated                        |
+| `inhouse-en-de` | en→de     |       20 | Written for dolm: contracts, e-mails, HR, medical, markup  |
+| `inhouse-de-en` | de→en     |       20 | The same registers, written in German                      |
+
+The public sets stay out of the repository on purpose (both ask not to be
+reposted where crawlers can find them). `testsets/testsets.json` pins each one
+to a dataset revision, a list of segment ids and a SHA-256 of the built file.
+
+The whole table comes out of six commands:
+
+```powershell
+cd lab
+uv run testsets.py fetch                    # data/*.jsonl, hash-checked
+uv run grid.py sweep tg12b-q4_k_m 24 28 32  # only to pick GPU layers for a new model
+uv run grid.py run                          # dolm bench for every run and test set
+uv run grid.py speed                        # a short speed pass, one model at a time
+uv run --group comet grid.py score --comet  # chrF++, BLEU and COMET-22
+uv run grid.py table                        # results/table.md, results/summary.json
+```
+
+`grid.py run` expects a release build of dolm with CUDA in `target/release`
+and the model files imported. It skips finished runs and resumes interrupted
+ones, so you can stop it and start it again. Hypotheses and timings land in
+`runs/`, which git ignores; the table and the summary in `results/` get
+committed.
+
+Quality and speed come from separate passes. On the reference laptop (a
+ThinkPad P15 Gen 1) the GPU runs at about 88 W until it reaches 84 to 87 °C,
+which takes 7 to 30 minutes. Then it drops to its P5 state, with the memory
+clock at 810 MHz instead of 6000, and it stays there as long as the load
+lasts, even after it has cooled back down to the 50s. Decoding speed follows
+memory bandwidth, so the models that fit on the GPU entirely ran six to
+seven times slower than on a cool one. The translations don't change, since
+decoding is greedy, but the timings from the hours-long `run` pass are
+useless.
+
+`grid.py speed` measures each run on the first 30 segments of the WMT24++ set,
+which takes a few minutes per model. Before each one it waits until
+`nvidia-smi` reports 60 °C or less, and while dolm runs it samples the GPU
+every two seconds into `runs/_speed/<run>/gpu.json`. A run counts as
+throttled if the GPU was busy while its memory clock sat below 90% of the
+top clock, and the table marks its speed that way. `grid.py sweep` waits and
+watches the same way. The table takes tok/s, first token, peak VRAM and load
+time from the speed pass when there is one. The `[speed]` table in
+`grid.toml` sets the segment count and the temperature.
+
+COMET needs the `comet` dependency group: PyTorch with CUDA 12.6 on Windows,
+plus `unbabel-comet`. The first scoring run downloads the COMET checkpoint and
+XLM-R from Hugging Face (about 2.3 GB). CometKiwi (`--kiwi`) is gated and
+licensed for non-commercial use only, so it stays opt-in.
+
+On Windows, turn on Developer Mode (Settings > System > For developers) before
+the first scoring run. The Hugging Face cache stores files as symlinks, and
+Windows only lets administrators create those otherwise. `huggingface_hub`
+checks for that, but it downloads with several threads, and one of them can
+try a symlink before the check is done. The download then fails with
+`WinError 1314`.

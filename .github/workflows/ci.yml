@@ -44,3 +44,9 @@ jobs:
         run: cargo test --workspace
         env:
           DOLM_TINY_MODEL: ${{ github.workspace }}/target/tiny.gguf
+
+      # The lab's own tests: test set selection, scoring without COMET, and
+      # the results table. The COMET group (PyTorch) isn't installed here.
+      - name: Lab tests
+        working-directory: lab
+        run: uv run pytest

@@ -153,3 +153,141 @@ covers both now.
   runs.
 - The TranslateGemma 4B pin is a local build. Anyone repeating the conversion
   from `lab/convert` should get the same hash; if not, that's a finding.
+
+---
+
+## Phase 1: The evaluation lab and the model decision
+
+### Built
+
+**`dolm bench`** translates a JSON Lines test set with one model and writes
+every hypothesis with its timings, plus a run record: the dolm and llama.cpp
+versions, the model's pin, the test set's hash, the settings, load time, time
+to first token, tokens per second and peak VRAM. It resumes interrupted runs
+and refuses to overwrite finished ones.
+
+**Gemma 3 4B** joined as a third family, the control. It's TranslateGemma 4B's
+base model and gets TranslateGemma's exact prompt; the golden fixtures prove
+the two render the same bytes.
+
+**`lab/`** grew the evaluation: `testsets.py` builds four frozen test sets
+from pinned sources and checks their hashes, `score.py` scores a run with
+chrF++, BLEU and COMET-22 with bootstrap intervals, and `grid.py` runs the
+candidate grid, a separate speed pass on a cool GPU and the GPU layer sweep,
+and writes `lab/results/table.md` and `summary.json`.
+
+### Measured
+
+Reference machine as in Phase 0, a ThinkPad P15 Gen 1. Quality comes from the
+full test sets: 300 WMT24++ segments into German, 300 FLORES+ devtest segments
+into English, and 20 in-house segments each way. Speed, first token, peak VRAM
+and load come from the speed pass: the first 30 WMT24++ segments per model,
+started on a GPU at 60 °C or cooler. The GPU didn't throttle in any of the
+seven speed runs. All numbers below come from this machine; no published
+numbers are quoted.
+
+| Model | Quant | GPU layers | chrF++ en-de | COMET en-de | chrF++ de-en | COMET de-en | In-house COMET | Cut short | tok/s | First token | Peak VRAM | Load |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| tg4b-q8_0 | Q8_0 | 34/34 | 52.9 | 0.811 | 63.5 | 0.889 | 0.873 / 0.907 | 1 | 56.7 | 96 ms | 4.65 GiB | 3096 ms |
+| tg4b-q4_k_m | Q4_K_M | 34/34 | 52.9 | 0.811 | 63.1 | 0.887 | 0.871 / 0.881 | 1 | 75.0 | 93 ms | 3.13 GiB | 2030 ms |
+| tg12b-q4_k_m | Q4_K_M | 28/48 | 54.2 | 0.826 | 64.7 | 0.892 | 0.891 / 0.892 | 0 | 7.3 | 661 ms | 6.21 GiB | 4215 ms |
+| tg12b-q3_k_m | Q3_K_M | 38/48 | 53.9 | 0.818 | 64.3 | 0.892 | 0.884 / 0.889 | 0 | 13.3 | 437 ms | 6.34 GiB | 3995 ms |
+| hymt2-7b-q4_k_m | Q4_K_M | 32/32 | 55.9 | 0.831 | 66.9 | 0.899 | 0.902 / 0.908 | 0 | 48.7 | 103 ms | 4.85 GiB | 3264 ms |
+| hymt2-7b-q6_k | Q6_K | 32/32 | 56.1 | 0.832 | 66.8 | 0.898 | 0.896 / 0.915 | 0 | 36.8 | 109 ms | 6.37 GiB | 4234 ms |
+| gemma3-4b-q8_0 | Q8_0 | 34/34 | 53.2 | 0.794 | 64.9 | 0.890 | 0.865 / 0.884 | 2 | 56.4 | 98 ms | 4.65 GiB | 3140 ms |
+
+COMET 95% intervals for the public sets (bootstrap over segments):
+
+| Model | COMET en-de | COMET de-en |
+| --- | --- | --- |
+| tg4b-q8_0 | 0.801 to 0.821 | 0.885 to 0.893 |
+| tg4b-q4_k_m | 0.801 to 0.821 | 0.883 to 0.892 |
+| tg12b-q4_k_m | 0.816 to 0.834 | 0.888 to 0.896 |
+| tg12b-q3_k_m | 0.807 to 0.827 | 0.888 to 0.896 |
+| hymt2-7b-q4_k_m | 0.821 to 0.840 | 0.895 to 0.902 |
+| hymt2-7b-q6_k | 0.822 to 0.841 | 0.894 to 0.902 |
+| gemma3-4b-q8_0 | 0.783 to 0.805 | 0.886 to 0.895 |
+
+The in-house columns are two COMET means, into German and into English. With
+20 segments their intervals are up to ten times as wide as the public
+ones, so they flag breakage and rank nothing. "Cut short" counts hypotheses
+under half the length of their reference, across all four sets.
+
+### Decision
+
+**Hy-MT2 7B at Q4_K_M is the default.** It has the best COMET means on both
+public sets, its intervals clear both TranslateGemma 4B builds, it cut nothing
+short and it runs at 48.7 tokens per second in 4.85 GiB. Against the fastest
+row it gives up a third of the speed and 1.7 GiB of VRAM, and against the best
+quality row nothing the intervals can see.
+
+**There's no quality mode.** TranslateGemma 12B ties with the default on
+quality, by the overlap rule, at a sixth of its speed. Hy-MT2 at Q6_K ties too,
+at three quarters of its speed. `DESIGN_DECISIONS.md` has the full reasoning.
+
+### Findings
+
+**The laptop's GPU throttles and doesn't recover under load.** After 7 to 30
+minutes at about 88 W it reaches 84 to 87 °C and drops to P5, with the memory
+clock at 810 MHz instead of 6000. It stays there for hours while the load
+lasts, even after cooling back to the 50s, and only resets when idle. The
+first two full grid runs measured that state, not the models: TranslateGemma
+4B came out at 3.5 tokens per second instead of 56.7.
+
+**Greedy decoding repeats exactly.** The second full run matched the first on
+all 4480 hypotheses, although the GPU changed clock states in the middle of
+both.
+
+**Translation tuning didn't show at 4B.** TranslateGemma 4B leads its base
+model by 0.017 COMET into German, inside the overlap of their intervals, and
+ties into English. chrF++ into German slightly favours the base model.
+
+**Q4_K_M costs nothing measurable.** TranslateGemma 4B loses 0.002 COMET or
+less against Q8_0 and gains 32% speed. Hy-MT2 7B at Q6_K and Q4_K_M are within
+about 0.001.
+
+**TranslateGemma still truncates.** Both TranslateGemma 4B builds cut one
+in-house segment into German short, and Gemma 3 cut one there and one on
+WMT24++. The committed results don't say which segment it was; en19, which
+spells `<end_of_turn>`, is the obvious suspect after Phase 0. Hy-MT2 cut
+nothing.
+
+**Partial offload is slow.** TranslateGemma 12B runs at 7.3 tokens per second
+with 20 of 48 layers on the CPU (Q4_K_M) and 13.3 with 10 (Q3_K_M). The first
+token takes 400 to 700 ms instead of about 100.
+
+### Verified
+
+- 61 Rust tests pass with the tiny model present: `dolm-core` 6,
+  `dolm-models` 22, `dolm-engine` 18, `dolm-cli` 15. The lab has 23 tests.
+  CI runs both.
+- Every commit of the phase builds, passes `cargo fmt --check`, passes clippy
+  with warnings denied and passes its tests on its own.
+- A native speaker read the in-house references, which Claude drafted, and
+  changed nothing.
+- All four test sets rebuild to their pinned hashes, and all seven model files
+  match their pins: five local builds and two upstream files.
+- The table regenerates from `lab/` and `dolm bench` on the reference
+  machine, and two full runs produced the same translations.
+
+### Deliberately not done
+
+- **No CometKiwi in the table.** It's wired up behind `--kiwi`, but its
+  licence is non-commercial, so it stays opt-in.
+- **No default in the code.** The CLI still takes `--model`. The app in
+  Phase 3 starts from Hy-MT2 7B Q4_K_M.
+- **No new 12B sweeps.** The layer counts came from sweeps that may have run
+  throttled, but neither 12B build wins, so they weren't repeated.
+- **No second reference machine.** Every number is from one laptop.
+
+### Notes for Phase 2
+
+- Long documents will hit the throttling. On this laptop a translation that
+  keeps the GPU busy for more than a few minutes can drop to a sixth of its
+  speed partway through. Phase 2 should measure a long document end to end
+  and decide whether the app needs to say so.
+- Hy-MT2's budget is 8192 tokens, four times TranslateGemma's. Segmentation
+  can work with larger pieces for the default model.
+- Mask spelled control tokens before translation, as planned. Hy-MT2 cut none
+  of the segments that spell them short in this phase, but the masking is about
+  not trusting any model to get them right.
