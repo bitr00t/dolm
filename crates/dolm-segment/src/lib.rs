@@ -15,6 +15,7 @@
 //!    every check that fails turns into a flag on the result.
 
 pub mod check;
+pub mod markdown;
 pub mod mask;
 mod split;
 
