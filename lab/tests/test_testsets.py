@@ -104,7 +104,10 @@ def test_the_committed_manifest_is_consistent():
     for spec in manifest["sets"]:
         assert spec["pair"] in ("en-de", "de-en")
         if spec.get("ids"):
-            assert len(spec["ids"]) == spec["sample"]["size"]
+            # A set drawn by document has as many ids as its documents have
+            # segments, so only a set drawn by segment has a fixed size.
+            if "size" in spec["sample"]:
+                assert len(spec["ids"]) == spec["sample"]["size"]
             assert len(set(spec["ids"])) == len(spec["ids"])
         if spec["kind"] == "local":
             data = testsets.canonical(testsets.load_local(testsets.LAB / spec["file"]))
