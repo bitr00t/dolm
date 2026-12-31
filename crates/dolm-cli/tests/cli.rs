@@ -91,6 +91,97 @@ fn stats_go_to_standard_error_only() {
 }
 
 #[test]
+fn paragraphs_go_through_one_by_one_and_protected_spans_survive() {
+    let dir = tempfile::tempdir().unwrap();
+    dolm(dir.path())
+        .args(["translate", "-m", "mock", "--from", "de", "--to", "en"])
+        .write_stdin("guten morgen\n\n  siehe https://example.com/a-b und <eos>\n")
+        .assert()
+        .success()
+        .stdout("[de->en] GUTEN MORGEN\n\n  [de->en] SIEHE https://example.com/a-b UND <eos>\n");
+}
+
+#[test]
+fn markdown_files_keep_their_markup() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("doc.md"),
+        "# titel\n\n- erster punkt\n- `code` bleibt\n\n```\nnicht das\n```\n",
+    )
+    .unwrap();
+    dolm(dir.path())
+        .args([
+            "translate",
+            "-m",
+            "mock",
+            "--from",
+            "de",
+            "--to",
+            "en",
+            "-i",
+            "doc.md",
+        ])
+        .assert()
+        .success()
+        .stdout(
+            "# [de->en] TITEL\n\n- [de->en] ERSTER PUNKT\n- [de->en] `code` BLEIBT\n\n\
+             ```\nnicht das\n```\n",
+        );
+}
+
+#[test]
+fn sentence_mode_shows_in_the_stats() {
+    let dir = tempfile::tempdir().unwrap();
+    dolm(dir.path())
+        .args([
+            "translate",
+            "-m",
+            "mock",
+            "--from",
+            "de",
+            "--to",
+            "en",
+            "--stats",
+            "--sentences",
+        ])
+        .write_stdin("Eins. Zwei.\n\nDrei.")
+        .assert()
+        .success()
+        .stdout("[de->en] EINS. [de->en] ZWEI.\n\n[de->en] DREI.\n")
+        .stderr(predicate::str::contains("units:            2 in 3 chunks"))
+        .stderr(predicate::str::contains("warning").not());
+}
+
+#[test]
+fn the_report_has_numbers_and_no_text() {
+    let dir = tempfile::tempdir().unwrap();
+    dolm(dir.path())
+        .args([
+            "translate",
+            "-m",
+            "mock",
+            "--from",
+            "de",
+            "--to",
+            "en",
+            "--report",
+            "report.json",
+        ])
+        .write_stdin("Geheimer Absatz eins.\n\nGeheimer Absatz zwei.")
+        .assert()
+        .success();
+    let text = std::fs::read_to_string(dir.path().join("report.json")).unwrap();
+    assert!(
+        !text.contains("Geheim") && !text.contains("GEHEIM"),
+        "{text}"
+    );
+    let report: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(report["units"], 2);
+    assert_eq!(report["finish"], "done");
+    assert_eq!(report["generated_tokens"], 8);
+}
+
+#[test]
 fn refuses_same_language_and_empty_input() {
     let dir = tempfile::tempdir().unwrap();
     dolm(dir.path())
@@ -262,6 +353,53 @@ fn bench_records_every_segment_and_the_totals() {
 }
 
 #[test]
+fn bench_runs_documents_through_the_pipeline() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("docs.jsonl"),
+        concat!(
+            "{\"id\":\"a1\",\"document\":\"a\",\"source\":\"eins zwei\"}\n",
+            "{\"id\":\"a2\",\"document\":\"a\",\"source\":\"drei\"}\n",
+            "{\"id\":\"b1\",\"document\":\"b\",\"source\":\"42\"}\n",
+            "{\"id\":\"b2\",\"document\":\"b\",\"source\":\" \"}\n",
+        ),
+    )
+    .unwrap();
+    dolm(dir.path())
+        .args([
+            "bench",
+            "-m",
+            "mock",
+            "--from",
+            "de",
+            "--to",
+            "en",
+            "-i",
+            "docs.jsonl",
+            "-o",
+            "run",
+            "--documents",
+            "--sentences",
+        ])
+        .assert()
+        .success()
+        .stderr(predicate::str::contains("[   2/2]"));
+    let hyps = lines(&dir.path().join("run/hypotheses.jsonl"));
+    let texts: Vec<&str> = hyps
+        .iter()
+        .map(|h| h["hypothesis"].as_str().unwrap())
+        .collect();
+    assert_eq!(texts, ["[de->en] EINS ZWEI", "[de->en] DREI", "42", ""]);
+    assert_eq!(hyps[0]["chunks"], 1);
+    assert_eq!(hyps[3]["finish"], "error");
+    let run: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.path().join("run/run.json")).unwrap())
+            .unwrap();
+    assert_eq!(run["config"]["pipeline"]["chunking"], "sentences");
+    assert_eq!(run["config"]["pipeline"]["placeholders"], "double-bracket");
+}
+
+#[test]
 fn bench_resumes_but_never_overwrites() {
     let dir = tempfile::tempdir().unwrap();
     testset(dir.path());
@@ -329,8 +467,6 @@ fn pins_imports_and_runs_the_tiny_model() {
             "de",
             "--gpu-layers",
             "0",
-            "--max-tokens",
-            "8",
             "--stats",
         ])
         .write_stdin("Hello world.")
