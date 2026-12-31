@@ -14,6 +14,7 @@
 //! 4. Each chunk goes through the engine, the placeholders come back out, and
 //!    every check that fails turns into a flag on the result.
 
+pub mod check;
 pub mod mask;
 mod split;
 
