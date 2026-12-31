@@ -52,6 +52,7 @@ pub fn run(manifest: &Path, models_dir: &Path, args: Args) -> Result<ExitCode> {
     let request = Request {
         pair,
         text: &text,
+        context: None,
         max_new_tokens: args.max_tokens,
         cancel: CancelToken::new(),
     };

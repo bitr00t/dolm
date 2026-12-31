@@ -1,0 +1,7 @@
+<|startoftext|>[Background Information]
+Der Mieter zahlt die Miete monatlich.
+
+Please translate the following text into English, taking the provided background information into consideration.
+
+[Source Text]
+Er kann den Vertrag mit einer Frist von drei Monaten kündigen.<|extra_0|>

@@ -330,6 +330,7 @@ fn translate(
     let request = Request {
         pair,
         text: &text,
+        context: None,
         max_new_tokens: args.max_tokens,
         cancel: CancelToken::new(),
     };

@@ -1,0 +1,8 @@
+<|startoftext|>[Background Information]
+The tenant pays the rent monthly.
+She has been late twice.
+
+Please translate the following text into German, taking the provided background information into consideration.
+
+[Source Text]
+She may terminate the lease with three months' notice.<|extra_0|>

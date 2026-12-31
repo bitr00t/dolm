@@ -228,6 +228,13 @@ impl LlamaEngine {
         })
     }
 
+    fn prompt(&self, request: &Request<'_>) -> Result<Vec<LlamaToken>, EngineError> {
+        let prompt =
+            self.family
+                .prompt_with_context(request.pair, request.text, request.context)?;
+        self.tokenize(prompt.parts())
+    }
+
     fn is_stop(&self, spec: &FormatSpec, token: LlamaToken) -> bool {
         self.stop_tokens.contains(&token)
             || (spec.trust_model_eog && self.model.vocab().is_eog(token))
@@ -258,8 +265,7 @@ impl Engine for LlamaEngine {
     ) -> Result<Translation, EngineError> {
         let start = Instant::now();
         let spec = self.family.spec();
-        let prompt = self.family.prompt(request.pair, request.text)?;
-        let tokens = self.tokenize(prompt.parts())?;
+        let tokens = self.prompt(request)?;
         if tokens.len() > spec.context_tokens as usize {
             return Err(EngineError::TooLong {
                 tokens: tokens.len(),
@@ -356,6 +362,29 @@ impl Engine for LlamaEngine {
                 generate_ms: ms(generate_start.elapsed()),
             },
         })
+    }
+
+    fn count_tokens(&self, text: &str) -> usize {
+        self.model
+            .vocab()
+            .tokenize(text.as_bytes(), false, false)
+            .len()
+    }
+
+    fn prompt_tokens(&self, request: &Request<'_>) -> Result<usize, EngineError> {
+        Ok(self.prompt(request)?.len())
+    }
+
+    /// The context size from the config, capped at what the family was
+    /// tuned for.
+    fn window(&self) -> u32 {
+        self.config
+            .context_tokens
+            .min(self.family.spec().context_tokens)
+    }
+
+    fn takes_context(&self) -> bool {
+        self.family.spec().takes_context
     }
 }
 

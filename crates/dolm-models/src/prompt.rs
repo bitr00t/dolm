@@ -85,6 +85,8 @@ impl Prompt {
 pub enum PromptError {
     #[error("there's nothing to translate: the text is empty or only whitespace")]
     Empty,
+    #[error("the {0} prompt format has no place for context")]
+    NoContext(&'static str),
 }
 
 /// Facts about a family that the engine needs alongside the prompt.
@@ -97,9 +99,13 @@ pub struct FormatSpec {
     /// trusted. Hy-MT2's files declare token 3 as EOS, which is a dollar sign,
     /// so for that family only the `stop` list ends a generation.
     pub trust_model_eog: bool,
-    /// The input length the model was tuned for, in tokens. Longer inputs get
-    /// rejected in Phase 0 and split in Phase 2.
+    /// The input length the model was tuned for, in tokens. The engine
+    /// refuses longer prompts; the document pipeline in `dolm-segment` keeps
+    /// its chunks well under it.
     pub context_tokens: u32,
+    /// Whether the prompt can carry text that comes before the one to
+    /// translate, for the model to read but not translate.
+    pub takes_context: bool,
     /// SHA-256 of the upstream `chat_template.jinja` the golden fixtures were
     /// rendered from. `dolm models inspect` compares it with the template
     /// embedded in a GGUF file.
@@ -110,6 +116,7 @@ const TRANSLATEGEMMA: FormatSpec = FormatSpec {
     stop: &["<end_of_turn>"],
     trust_model_eog: true,
     context_tokens: 2048,
+    takes_context: false,
     template_sha256: Some("5e85514635b80a62b64c9982810bfdfbdd482be9a59ed12c25ded2bf3aabddaf"),
 };
 
@@ -119,6 +126,7 @@ const GEMMA3: FormatSpec = FormatSpec {
     stop: &["<end_of_turn>"],
     trust_model_eog: true,
     context_tokens: 2048,
+    takes_context: false,
     template_sha256: Some("7de1c58e208eda46e9c7f86397df37ec49883aeece39fb961e0a6b24088dd3c4"),
 };
 
@@ -126,6 +134,7 @@ const HY_MT2: FormatSpec = FormatSpec {
     stop: &["<|eos|>", "<|extra_5|>"],
     trust_model_eog: false,
     context_tokens: 8192,
+    takes_context: true,
     template_sha256: Some("788ac16c5d7bfefc28655928ad524c8f378a44cb24d24fb125d6a5859b167677"),
 };
 
@@ -150,13 +159,32 @@ impl Family {
 
     /// Build the prompt for translating `text` along `pair`.
     pub fn prompt(self, pair: LangPair, text: &SecretText) -> Result<Prompt, PromptError> {
-        match self {
+        self.prompt_with_context(pair, text, None)
+    }
+
+    /// Build the prompt for translating `text`, with `context` as the text
+    /// that comes before it. Only families whose spec says `takes_context`
+    /// accept a context; context that's only whitespace counts as none.
+    pub fn prompt_with_context(
+        self,
+        pair: LangPair,
+        text: &SecretText,
+        context: Option<&SecretText>,
+    ) -> Result<Prompt, PromptError> {
+        let context = context
+            .map(SecretText::expose)
+            .filter(|c| !c.trim_matches(is_python_whitespace).is_empty());
+        match (self, context) {
             // Gemma 3's template wraps a plain user message in the same turn
             // markers TranslateGemma's does. Given TranslateGemma's
             // instruction as that message, it renders the same string, which
             // the golden fixtures for both families confirm.
-            Family::TranslateGemma | Family::Gemma3 => translategemma(pair, text.expose()),
-            Family::HyMt2 => hy_mt2(pair, text.expose()),
+            (Family::TranslateGemma | Family::Gemma3, None) => translategemma(pair, text.expose()),
+            (Family::TranslateGemma | Family::Gemma3, Some(_)) => {
+                Err(PromptError::NoContext(self.name()))
+            }
+            (Family::HyMt2, None) => hy_mt2(pair, text.expose()),
+            (Family::HyMt2, Some(context)) => hy_mt2_with_context(pair, text.expose(), context),
         }
     }
 }
@@ -221,6 +249,30 @@ fn hy_mt2(pair: LangPair, text: &str) -> Result<Prompt, PromptError> {
     })
 }
 
+/// Hy-MT2's prompt with background information, from the model card's
+/// "Structured Data 2" example.
+///
+/// dolm puts the text that precedes the chunk in the background slot, so the
+/// model can resolve pronouns and keep terms consistent across chunks
+/// without translating that text again.
+fn hy_mt2_with_context(pair: LangPair, text: &str, context: &str) -> Result<Prompt, PromptError> {
+    if text.trim_matches(is_python_whitespace).is_empty() {
+        return Err(PromptError::Empty);
+    }
+    let t = pair.target().english_name();
+    let instruction = format!(
+        "[Background Information]\n{context}\n\nPlease translate the following text into {t}, \
+         taking the provided background information into consideration.\n\n[Source Text]\n{text}"
+    );
+    Ok(Prompt {
+        parts: vec![
+            Part::Control("<|startoftext|>"),
+            Part::Text(instruction),
+            Part::Control("<|extra_0|>"),
+        ],
+    })
+}
+
 /// Python's `str.isspace()`: Unicode White_Space plus U+001C..U+001F.
 fn is_python_whitespace(c: char) -> bool {
     c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c)
@@ -273,6 +325,22 @@ mod tests {
     fn stop_strings_are_listed_for_every_family() {
         for family in Family::ALL {
             assert!(!family.spec().stop.is_empty());
+        }
+    }
+
+    #[test]
+    fn only_hy_mt2_takes_context() {
+        let text = SecretText::new("Er kündigt.");
+        let context = SecretText::new("Der Mieter zahlt nicht.");
+        for family in Family::ALL {
+            let result = family.prompt_with_context(en_de(), &text, Some(&context));
+            assert_eq!(result.is_ok(), family.spec().takes_context, "{family:?}");
+            // Blank context is no context, for every family.
+            let blank = SecretText::new(" \n");
+            assert_eq!(
+                family.prompt_with_context(en_de(), &text, Some(&blank)),
+                family.prompt(en_de(), &text)
+            );
         }
     }
 

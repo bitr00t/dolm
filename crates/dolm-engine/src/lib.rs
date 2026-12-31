@@ -39,6 +39,10 @@ use dolm_models::PromptError;
 pub struct Request<'a> {
     pub pair: LangPair,
     pub text: &'a SecretText,
+    /// Text that comes before `text`, for the model to read and not
+    /// translate. Only engines whose [`Engine::takes_context`] is true accept
+    /// it.
+    pub context: Option<&'a SecretText>,
     /// Upper bound on generated tokens. The engine may stop earlier if the
     /// context is full.
     pub max_new_tokens: u32,
@@ -70,7 +74,7 @@ pub enum EngineError {
     Prompt(#[from] PromptError),
     #[error(
         "the input is {tokens} tokens long, and this model takes at most {limit}; \
-         splitting long texts arrives in Phase 2"
+         the document pipeline splits longer texts"
     )]
     TooLong { tokens: usize, limit: u32 },
     #[error("can't load the model: {0}")]
@@ -94,4 +98,18 @@ pub trait Engine {
         request: &Request<'_>,
         sink: &mut dyn FnMut(&str),
     ) -> Result<Translation, EngineError>;
+
+    /// How many tokens `text` takes on its own, without a prompt around it.
+    /// The document pipeline packs sentences into chunks with this.
+    fn count_tokens(&self, text: &str) -> usize;
+
+    /// How many tokens the whole prompt for `request` takes, template and
+    /// context included.
+    fn prompt_tokens(&self, request: &Request<'_>) -> Result<usize, EngineError>;
+
+    /// The most tokens one job can use, prompt and answer together.
+    fn window(&self) -> u32;
+
+    /// Whether requests may carry [`Request::context`].
+    fn takes_context(&self) -> bool;
 }

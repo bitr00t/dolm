@@ -48,6 +48,7 @@ fn request(text: &SecretText, max_new_tokens: u32) -> Request<'_> {
     Request {
         pair: en_de(),
         text,
+        context: None,
         max_new_tokens,
         cancel: CancelToken::new(),
     }
@@ -158,6 +159,46 @@ fn input_over_the_family_budget_is_refused() {
         }
         other => panic!("expected TooLong, got {other:?}"),
     }
+}
+
+#[test]
+fn prompt_tokens_cover_template_and_context() {
+    let Some(engine) = load(Family::HyMt2) else {
+        return;
+    };
+    let text = SecretText::new("The tenant pays the rent.");
+    let context = SecretText::new("The lease starts in May.");
+    let plain = request(&text, 8);
+    let prompt = Family::HyMt2.prompt(en_de(), &text).unwrap();
+    let bare = engine.prompt_tokens(&plain).unwrap();
+    assert_eq!(bare, engine.tokenize(prompt.parts()).unwrap().len());
+    assert!(bare > engine.count_tokens(text.expose()));
+
+    let mut with_context = request(&text, 8);
+    with_context.context = Some(&context);
+    // The context and the background template's own words.
+    assert!(
+        engine.prompt_tokens(&with_context).unwrap() > bare + engine.count_tokens(context.expose())
+    );
+    assert!(engine.takes_context());
+    // The config asks for 512, under Hy-MT2's 8192.
+    assert_eq!(engine.window(), 512);
+}
+
+#[test]
+fn context_is_refused_where_the_family_has_no_place_for_it() {
+    let Some(mut engine) = load(Family::TranslateGemma) else {
+        return;
+    };
+    assert!(!engine.takes_context());
+    let text = SecretText::new("Hello.");
+    let context = SecretText::new("Earlier.");
+    let mut req = request(&text, 4);
+    req.context = Some(&context);
+    assert!(matches!(
+        engine.translate(&req, &mut |_| {}),
+        Err(EngineError::Prompt(_))
+    ));
 }
 
 #[test]

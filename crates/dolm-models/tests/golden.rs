@@ -25,6 +25,9 @@ struct Case {
     source: String,
     target: String,
     text: String,
+    /// Text before the one to translate, for families that take it.
+    #[serde(default)]
+    context: Option<String>,
 }
 
 #[test]
@@ -39,9 +42,10 @@ fn prompts_match_the_upstream_templates() {
             LangPair::new(case.source.parse().unwrap(), case.target.parse().unwrap()).unwrap();
         let expected = std::fs::read_to_string(dir.join(format!("{}.txt", case.name)))
             .unwrap_or_else(|e| panic!("{}: missing fixture ({e})", case.name));
+        let context = case.context.map(SecretText::new);
         let prompt = case
             .family
-            .prompt(pair, &SecretText::new(case.text))
+            .prompt_with_context(pair, &SecretText::new(case.text), context.as_ref())
             .unwrap();
         let rendered = prompt.render();
         assert_eq!(
