@@ -389,6 +389,7 @@ name = "dolm-segment"
 version = "0.1.0"
 dependencies = [
  "dolm-core",
+ "dolm-engine",
  "proptest",
  "pulldown-cmark",
  "unicode-segmentation",

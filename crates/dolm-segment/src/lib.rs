@@ -18,9 +18,13 @@ mod budget;
 pub mod check;
 pub mod markdown;
 pub mod mask;
+pub mod pipeline;
 mod split;
 
 pub use budget::pack;
+pub use pipeline::{
+    Chunking, Document, Event, Flag, Format, Issue, Options, Totals, UnitOutput, translate,
+};
 pub use split::{paragraphs, sentences};
 
 use std::fmt;
