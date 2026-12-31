@@ -1,0 +1,11 @@
+[package]
+name = "dolm-segment"
+description = "Long texts for dolm: segmentation, placeholders, the token budget and reassembly."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dev-dependencies]
+proptest = "1.12.0"
