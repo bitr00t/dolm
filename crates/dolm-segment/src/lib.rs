@@ -14,11 +14,13 @@
 //! 4. Each chunk goes through the engine, the placeholders come back out, and
 //!    every check that fails turns into a flag on the result.
 
+mod budget;
 pub mod check;
 pub mod markdown;
 pub mod mask;
 mod split;
 
+pub use budget::pack;
 pub use split::{paragraphs, sentences};
 
 use std::fmt;
