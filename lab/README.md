@@ -98,7 +98,7 @@ Phase 2 adds three test sets and one script:
 
 | Set                  | Direction | Segments | Source                                                        |
 | -------------------- | --------- | -------: | ------------------------------------------------------------- |
-| `wmt24pp-en-de-docs` | en→de     |  about 185 | 15 whole WMT24++ documents: 6 news, 6 social, 3 literary     |
+| `wmt24pp-en-de-docs` | en→de     |      185 | 15 whole WMT24++ documents: 6 news, 6 social, 3 literary      |
 | `protect-en-de`      | en→de     |       24 | Written for dolm: URLs, e-mails, IBANs, code, control tokens  |
 | `protect-de-en`      | de→en     |       24 | The same kinds of strings, written in German                  |
 
@@ -112,7 +112,7 @@ cd lab
 uv run testsets.py fetch --pin wmt24pp-en-de-docs  # once, to pin the documents
 uv run phase2.py protect                           # placeholder styles
 uv run phase2.py docs                              # chunking and context
-uv run phase2.py long                              # one 20-page document
+uv run phase2.py long [--name long-2]              # one 20-page document
 uv run --group comet phase2.py score --comet
 uv run phase2.py table                             # results/phase2.md, phase2.json
 ```
@@ -125,5 +125,8 @@ preceding text as context. `long` builds a Markdown document of about 20
 pages from WMT24++ news and literary documents into `data/long-en.md`,
 translates it with `dolm translate`, and records the wall time and the GPU's
 clock state the same way `grid.py speed` does. It waits for the GPU to cool
-down first, but it runs long enough to throttle, and that's part of what it
-measures.
+down and then to sit idle in P8 for a minute, because the reference laptop's
+GPU stays at its throttled clock after a long load until it has idled. It
+still runs long enough to throttle, and that's part of what it measures.
+`--name` writes a second run next to the first, and the table lists every
+run whose name starts with `long`.

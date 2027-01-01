@@ -496,6 +496,24 @@ exception. In English it reads as 1250, and a German 1,25 written that way in
 an English text would mislead a reader, so it gets flagged. A mismatch never
 stops the translation; it becomes a flag.
 
+The first 20-page lab run raised six number flags, and all six were wrong.
+Three rewrites that translators make all the time now count as a match:
+
+- "Jan. 13" and "13. Januar". Short month names count when a full stop
+  follows them, and month names in capitals count too. English "may" still
+  doesn't, in any spelling but "May" and "MAY".
+- "10:26 PM" and "22:26 Uhr". An hour matches the same hour plus 12, but
+  only when the English side says "p.m." or "PM" somewhere. Without that,
+  "6 days" against "18 Tage" is still a change.
+- "1981-87" and "1981 bis 1987". A two-digit number matches a year from the
+  1900s or 2000s that ends in it.
+
+What's left after that is worth a look. On the document set it's "0500"
+against "05:00", "24/7" against "rund um die Uhr", and a "2009" that the
+model replaced with "dieser" the second time round. Each of those is right,
+but each also changes what a reader sees, and the check can't tell that
+apart from a dropped number.
+
 ### Control tokens stay masked, even in the second pass
 
 When a placeholder goes missing, the chunk goes through again with the
@@ -520,10 +538,9 @@ answer. The answer limit is twice the chunk plus 32 tokens: German runs longer
 than English in tokens, and a short chunk still gets room to finish. So the
 chunk gets a third of what's left after template, context and that slack,
 capped by `--chunk-tokens`. With Hy-MT2 in a 2048-token window and 256 tokens
-of context that leaves a little under 600 tokens, more than the provisional
-cap of 512. The cap
-on the answer also stops a model that loops, which a fixed cap per document
-couldn't.
+of context that leaves a little under 600 tokens, more than the default cap
+of 512. The cap on the answer also stops a model that loops, which a fixed
+cap per document couldn't.
 
 ### Context comes from the source
 
@@ -547,6 +564,22 @@ as placeholders. One case breaks: a link written `[text]` or `[text][]` uses
 its text as the reference label, so translating the text breaks the link.
 The structure check flags it.
 
+### Block markers in a translation get escaped
+
+A model doesn't know its answer goes back into Markdown. In the first long
+run, "JANUARY 14th, 10:26 PM, 2543." came back as "14. JANUAR, 22:26, 2543.",
+and at the start of a paragraph that's an ordered list starting at 14. The
+structure check caught it, but the document was already wrong.
+
+So the pipeline looks at the start of every line of a translated unit. If it
+finds a list, heading, quote, rule or fence marker there, and the same line
+of the source didn't start with one, it puts a backslash in front: `14\.`,
+`\-`, `\#`. CommonMark renders the escaped character and drops the
+backslash, so the reader sees the date. A source line that already started
+with a marker, such as "1986. That year" in the middle of a paragraph, where
+it can't start a list, stays as the model wrote it, so an echo still gives
+the source back byte for byte. Plain text is left alone.
+
 ### Streaming per unit
 
 The sink gets a unit's translation once all its chunks are back and checked,
@@ -564,11 +597,48 @@ with line numbers and never quotes the text. Failing the whole document over
 one paragraph would be worse for the person reading it, and the app in
 Phase 3 can show the flags next to the paragraphs they're about.
 
-### Settings the lab decides
+### Paragraphs up to 512 tokens
 
-The chunk cap (512 tokens), the placeholder style (`[[1]]`) and context (off)
-are placeholders until the Phase 2 lab run. `lab/phase2.py` measures all
-three, and the checkpoint records what it picked.
+The lab translated 15 whole WMT24++ documents, 185 paragraphs, five ways. By
+paragraph the pipeline scored COMET 0.833, the same as Phase 1's one segment
+at a time, and chrF++ 54.2 for both. One sentence per chunk scored 0.827 and
+53.7. The roadmap asked for the chunked translation to land within a stated
+tolerance of the sentence-by-sentence one. The tolerance is 0.01 COMET, about
+half the width of these intervals, and chunking comes out 0.006 ahead, not
+behind. Sentences also cost 43% more prompt tokens, since every chunk repeats
+the template.
+
+No paragraph in either lab document came near 512 tokens, so every paragraph
+went out as one chunk, and the sentence packing inside a paragraph only ran in
+the unit tests. The cap stays at 512. It's under what the window allows
+for Hy-MT2 even with context, and a larger cap would only matter for
+paragraphs longer than anything the lab had.
+
+### Placeholders stay on, as `[[1]]`
+
+All four styles brought back every protected string, 32 of 32 into German and
+33 of 33 into English, and none needed a second pass. Their COMET means sit
+within 0.006 of each other, well inside the intervals. `[[1]]` stays, since it
+was already the default and costs the fewest prompt tokens with `{1}`: 1007
+on the English set, against 1081 for `⟦1⟧`.
+
+Without masking the means were higher: 0.915 against 0.905 into German, and
+chrF++ 79.5 against 76.3. The intervals overlap, and the gap comes from word
+choice next to the placeholders ("an" instead of "auf" before an IBAN, say),
+measured against references Claude drafted from the unmasked text. The
+unmasked run also turned `kaution@example.at` into `caution@example.at`. A
+translation can survive a slightly stiffer preposition. It can't survive a
+changed e-mail address, so masking stays on.
+
+### Context stays off
+
+256 tokens of preceding source as context moved COMET from 0.833 to 0.836 by
+paragraph and from 0.827 to 0.832 by sentence, both inside the intervals.
+chrF++ went down, from 54.2 to 53.8 by paragraph, and the output got longer:
+the length ratio against the references rose from 1.028 to 1.046. Each chunk
+carries its context too, so paragraphs with context took 3.1 times the prompt
+tokens. That's not worth a default. `--context-tokens` stays for Hy-MT2, for
+anyone who wants to try it on their own documents.
 
 ### The engine error for long inputs
 
