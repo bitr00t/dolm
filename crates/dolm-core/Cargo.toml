@@ -8,3 +8,6 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+# Overwrites buffers with zeros in a way the optimizer may not remove.
+zeroize = { version = "1.9.2", default-features = false, features = ["alloc"] }
+
