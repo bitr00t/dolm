@@ -24,6 +24,8 @@ dolm-engine.workspace = true
 dolm-models.workspace = true
 dolm-segment.workspace = true
 serde = { version = "1.0.230", features = ["derive"] }
+toml = "1.2.3"
+whatlang = "0.18.0"
 
 [dev-dependencies]
 tempfile = "3.27.0"
