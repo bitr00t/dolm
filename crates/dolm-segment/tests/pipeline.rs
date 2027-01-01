@@ -236,6 +236,36 @@ fn markdown_structure_changes_are_flagged() {
 }
 
 #[test]
+fn a_date_that_looks_like_a_list_stays_a_paragraph() {
+    let mut engine = Scripted::new(|text, _| {
+        let answer = match text {
+            "Part 1" => "Teil 1",
+            _ => "14. JANUAR, 22:26 Uhr, 2543.",
+        };
+        (answer.to_owned(), Finish::Stop)
+    });
+    let source = "## Part 1\n\nJANUARY 14th, 10:26 PM, 2543.\n";
+    let options = Options {
+        format: Format::Markdown,
+        ..Options::default()
+    };
+    let doc = translate(
+        &mut engine,
+        LangPair::new(Lang::En, Lang::De).unwrap(),
+        &SecretText::new(source),
+        &options,
+        &CancelToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(
+        doc.text.expose(),
+        "## Teil 1\n\n14\\. JANUAR, 22:26 Uhr, 2543.\n"
+    );
+    assert!(doc.flags.is_empty(), "{:?}", doc.flags);
+}
+
+#[test]
 fn context_carries_the_text_before_the_chunk() {
     let mut engine = Scripted::echo();
     engine.takes_context = true;

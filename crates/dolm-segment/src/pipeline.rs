@@ -297,6 +297,9 @@ pub fn translate(
             sink(Event::Progress { done, total });
         }
         history.end_paragraph();
+        if options.format == Format::Markdown {
+            translated = markdown::escape_line_starts(&unit.text, &translated);
+        }
 
         flags.extend(
             check_unit(unit, &translated, pair, options)

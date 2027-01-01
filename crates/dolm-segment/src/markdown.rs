@@ -225,6 +225,63 @@ fn close(source: &str, run: &mut Run, pieces: &mut Vec<Piece>) {
     }
 }
 
+/// Escape what a translation put at the start of a line that Markdown would
+/// read as a block marker.
+///
+/// A model has no idea its answer goes back into Markdown. "January 14th"
+/// comes back as "14. Januar", and at the start of a paragraph that's an
+/// ordered list starting at 14. So a line of `translation` that starts with a
+/// list, heading, quote, rule or fence marker gets a backslash in front of
+/// it, unless the same line of `source` started with one too. The backslash
+/// doesn't show when the Markdown is rendered.
+pub fn escape_line_starts(source: &str, translation: &str) -> String {
+    let marked: Vec<bool> = source
+        .split('\n')
+        .map(|line| block_marker(line).is_some())
+        .collect();
+    let mut out = String::with_capacity(translation.len() + 2);
+    for (i, line) in translation.split_inclusive('\n').enumerate() {
+        match block_marker(line) {
+            Some(at) if !marked.get(i).copied().unwrap_or(false) => {
+                out.push_str(&line[..at]);
+                out.push('\\');
+                out.push_str(&line[at..]);
+            }
+            _ => out.push_str(line),
+        }
+    }
+    out
+}
+
+/// Where the backslash goes if `line` starts with a block marker: before
+/// the dot or bracket of "14." or "3)", before anything else otherwise.
+fn block_marker(line: &str) -> Option<usize> {
+    let indent = line.len() - line.trim_start_matches(' ').len();
+    if indent > 3 {
+        return None;
+    }
+    let rest = &line[indent..];
+    let body = rest.trim_end_matches(['\n', '\r']);
+    let ends = |s: &str| s.is_empty() || s.starts_with([' ', '\t']);
+    let digits = body.len() - body.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    if (1..=9).contains(&digits)
+        && body[digits..].starts_with(['.', ')'])
+        && ends(&body[digits + 1..])
+    {
+        return Some(indent + digits);
+    }
+    let hashes = body.len() - body.trim_start_matches('#').len();
+    let first = body.chars().next()?;
+    let marker = (matches!(first, '-' | '+' | '*') && ends(&body[1..]))
+        || ((1..=6).contains(&hashes) && ends(&body[hashes..]))
+        || first == '>'
+        || body.starts_with("```")
+        || body.starts_with("~~~")
+        || (matches!(first, '-' | '*' | '_' | '=')
+            && body.chars().all(|c| c == first || c == ' ' || c == '\t'));
+    marker.then_some(indent)
+}
+
 /// The parsed shape of a document: every tag that opens or closes, and the
 /// atoms that have no text of their own, without the text in between. Two
 /// documents with equal structure have the same headings, lists, tables,
@@ -367,6 +424,59 @@ mod tests {
     }
 
     #[test]
+    fn block_markers_from_the_model_get_escaped() {
+        let cases = [
+            (
+                "JANUARY 14th, 10:26 PM",
+                "14. JANUAR, 22:26 Uhr",
+                "14\\. JANUAR, 22:26 Uhr",
+            ),
+            ("Step three", "3) Schritt drei", "3\\) Schritt drei"),
+            ("The second one", "- der zweite", "\\- der zweite"),
+            ("hash", "# Raute", "\\# Raute"),
+            ("one\nand more", "eins\n+ mehr", "eins\n\\+ mehr"),
+            ("line", "===", "\\==="),
+            // Nothing to do.
+            ("On 14 March", "Am 14. März", "Am 14. März"),
+            ("2027 was", "2027 war", "2027 war"),
+            ("*stress*", "*Betonung*", "*Betonung*"),
+            ("-5 degrees", "-5 Grad", "-5 Grad"),
+            // The source line had a marker of its own, so the translation
+            // may keep it.
+            (
+                "see\n1986. That year",
+                "siehe\n1986. In dem Jahr",
+                "siehe\n1986. In dem Jahr",
+            ),
+        ];
+        for (source, translation, want) in cases {
+            assert_eq!(
+                escape_line_starts(source, translation),
+                want,
+                "{translation:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn escaping_keeps_the_document_structure() {
+        let source = "## Part 1\n\nJANUARY 14th, 10:26 PM, 2543.\n\n- The second one\n";
+        let translated = crate::reassemble(source, &pieces(source), |unit| {
+            let answer = match unit.text.as_str() {
+                "Part 1" => "Teil 1",
+                "JANUARY 14th, 10:26 PM, 2543." => "14. JANUAR, 22:26 Uhr, 2543.",
+                _ => "- der zweite",
+            };
+            escape_line_starts(&unit.text, answer)
+        });
+        assert_eq!(
+            translated,
+            "## Teil 1\n\n14\\. JANUAR, 22:26 Uhr, 2543.\n\n- \\- der zweite\n"
+        );
+        assert_eq!(structure(&translated), structure(source));
+    }
+
+    #[test]
     fn identity_on_the_sample() {
         assert_eq!(
             crate::reassemble(DOC, &pieces(DOC), |u| u.text.clone()),
@@ -462,7 +572,7 @@ mod tests {
                     at = span.range.end;
                 }
                 text.push_str(&fake_translate(&u.text[at..]));
-                text
+                escape_line_starts(&u.text, &text)
             });
             prop_assert_eq!(structure(&doc), structure(&out));
         }
