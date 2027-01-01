@@ -958,6 +958,35 @@ reach someone it shouldn't. The window is created protected, so even the
 first frame stays out of a capture, and a setting allows capture for bug
 reports. On Linux the setting does nothing.
 
+### WebView2 gets three switches
+
+The first Windows run of the leak suite failed before it translated
+anything. A few seconds after start, WebView2's browser process opened HTTPS
+connections to `substrate.office.com`, a Microsoft 365 service, and got a
+401 back. Nothing of dolm's was in them, because there was no text
+yet. It's still a connection the app promises not to make.
+
+Finding out what it was took a few rounds. Chromium's network log of the
+run showed a WPAD lookup but not the HTTPS calls, and switching off
+background networking, component updates and the proxy changed nothing.
+Windows' ETW trace named the host and showed the calls going through
+WinINet. Edge keeps the names of its switchable features as text in
+`msedge.dll`, so the next step was to take the 325 that sound like sign-in,
+accounts or Office and switch them all off. That stopped it. Shrinking the
+list step by step came down to `msOneAuthWAM` and `msForceOneAuthWAM`,
+which have to be off together. With `msOneAuthWAM` off alone, the calls
+still happen.
+
+So the window config passes
+`--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,msOneAuthWAM,msForceOneAuthWAM --no-proxy-server`.
+The first three are what wry sets when the app sets nothing, and setting
+the option replaces them, so they're repeated here. `--no-proxy-server`
+stops the WPAD lookup; dolm has nothing to send through a proxy.
+
+These are undocumented names and WebView2 updates itself, so this can
+break without any change in dolm. The Windows leak suite is what notices,
+and the threat model says so.
+
 ### What the webview keeps, answered
 
 On Linux the leak suite found nothing from dolm in WebKitGTK's profile after

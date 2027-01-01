@@ -70,6 +70,17 @@ check stops.
   events and nothing else, and a CSP whose `connect-src` is Tauri's IPC.
   `app/src-tauri/tests/config.rs` checks all three as data, so loosening one
   fails a test.
+- The webview runtime. WebView2 makes connections of its own, with nothing
+  to do with dolm's page, and the first run of the leak suite on Windows
+  found two. It looked for a proxy script on the local network (WPAD), and
+  when the Windows user was signed in with a Microsoft account, it called
+  `substrate.office.com` over HTTPS a few seconds after start. The second
+  goes through WinINet, not Chromium's network stack, so WebView2's network
+  log doesn't show it and Chromium's switches for background traffic don't
+  stop it. The app now starts WebView2 with `--no-proxy-server` and with
+  the features `msOneAuthWAM` and `msForceOneAuthWAM` off. It takes both:
+  with either one still on, the call happens. `tests/config.rs` pins the
+  arguments.
 
 **What checks it at run time.**
 
@@ -115,6 +126,12 @@ all of these.
   and updates with it, and Windows itself talks to the network all the time.
   The socket check covers the webview processes that dolm starts, nothing
   more.
+- The two feature names are Edge internals, found by switching features
+  off until the connection went away. Microsoft doesn't document them, and
+  any WebView2 update can rename them or add a new path. CI runs on Linux
+  and can't notice. Only the leak suite on Windows can, so it has to run
+  again after WebView2 updates, and an outbound firewall rule for
+  `msedgewebview2.exe` is the way to be sure in between.
 
 ### 2. No plaintext on disk
 
