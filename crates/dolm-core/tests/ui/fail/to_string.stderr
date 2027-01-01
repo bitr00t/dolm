@@ -1,0 +1,14 @@
+error[E0599]: `SecretText` doesn't implement `std::fmt::Display`
+ --> tests/ui/fail/to_string.rs:6:30
+  |
+6 |     let _copy: String = text.to_string();
+  |                              ^^^^^^^^^ method cannot be called on `SecretText` due to unsatisfied trait bounds
+  |
+ ::: src/secret.rs
+  |
+  | pub struct SecretText(String);
+  | --------------------- doesn't satisfy `SecretText: ToString` or `SecretText: std::fmt::Display`
+  |
+  = note: the following trait bounds were not satisfied:
+          `SecretText: std::fmt::Display`
+          which is required by `SecretText: ToString`

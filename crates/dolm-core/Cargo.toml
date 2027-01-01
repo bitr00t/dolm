@@ -11,3 +11,7 @@ repository.workspace = true
 # Overwrites buffers with zeros in a way the optimizer may not remove.
 zeroize = { version = "1.9.2", default-features = false, features = ["alloc"] }
 
+[dev-dependencies]
+serde_json = "1.0.157"
+tracing = "0.1.45"
+trybuild = "1.0.128"

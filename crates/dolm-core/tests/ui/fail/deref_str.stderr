@@ -1,0 +1,15 @@
+error[E0308]: mismatched types
+ --> tests/ui/fail/deref_str.rs:8:15
+  |
+8 |     takes_str(&text);
+  |     --------- ^^^^^ expected `&str`, found `&SecretText`
+  |     |
+  |     arguments to this function are incorrect
+  |
+  = note: expected reference `&str`
+             found reference `&SecretText`
+note: function defined here
+ --> tests/ui/fail/deref_str.rs:4:4
+  |
+4 | fn takes_str(_: &str) {}
+  |    ^^^^^^^^^ -------
