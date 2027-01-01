@@ -25,8 +25,37 @@ jobs:
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      # What Tauri needs on Linux to build the window.
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev librsvg2-dev
+
       - name: Formatting
         run: cargo fmt --check
+
+      # The Rust side embeds the built UI, so the UI comes first.
+      - name: UI install
+        working-directory: app
+        run: npm ci
+
+      - name: UI type check
+        working-directory: app
+        run: npm run check
+
+      - name: UI tests
+        working-directory: app
+        run: npm test
+
+      - name: UI build
+        working-directory: app
+        run: npm run build
 
       # The default build compiles llama.cpp for the CPU. That takes a few
       # minutes on a cold cache and proves the backend still builds.
@@ -34,7 +63,7 @@ jobs:
         run: cargo clippy --workspace --all-targets
 
       - name: Clippy without the llama.cpp backend
-        run: cargo clippy -p dolm-cli --no-default-features --all-targets
+        run: cargo clippy -p dolm-cli -p dolm-app --no-default-features --all-targets
 
       - name: Build the tiny test model
         working-directory: lab
@@ -50,3 +79,42 @@ jobs:
       - name: Lab tests
         working-directory: lab
         run: uv run pytest
+
+  e2e:
+    name: end-to-end smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      # WebKitWebDriver is the native driver tauri-driver talks to, and Xvfb
+      # gives the window a screen.
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev librsvg2-dev webkit2gtk-driver xvfb
+
+      - name: tauri-driver
+        run: cargo install tauri-driver --version 2.2.0 --locked
+
+      - name: UI install
+        working-directory: app
+        run: npm ci
+
+      # The mock engine is all the smoke test needs, so llama.cpp stays out.
+      - name: Build the app
+        working-directory: app
+        run: npx tauri build --debug --no-bundle -- --no-default-features
+
+      - name: Smoke test
+        working-directory: app
+        run: xvfb-run -a npm run e2e
