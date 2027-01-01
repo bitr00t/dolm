@@ -16,6 +16,8 @@
 pub mod catalog;
 pub mod commands;
 pub mod detect;
+#[cfg(feature = "leak-drill")]
+mod drill;
 pub mod settings;
 pub mod state;
 pub mod worker;

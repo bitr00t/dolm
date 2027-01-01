@@ -15,6 +15,8 @@ path = "src/main.rs"
 default = ["llama"]
 llama = ["dolm-engine/llama"]
 cuda = ["llama", "dolm-engine/cuda"]
+# Deliberate leaks for the leak suite's own tests. Never in a real build.
+leak-drill = []
 
 [dependencies]
 anyhow = "1.0.105"
