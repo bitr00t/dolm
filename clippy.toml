@@ -1,0 +1,10 @@
+# dolm's own code opens no sockets and starts no programs. cargo-deny keeps
+# network crates out of the dependency tree, but it can't see the standard
+# library, so these lints cover that part. Test code that has to spawn the
+# binaries it checks allows the lint where it does so, with a comment.
+disallowed-types = [
+    { path = "std::net::TcpStream", reason = "dolm makes no network connections" },
+    { path = "std::net::TcpListener", reason = "dolm opens no ports" },
+    { path = "std::net::UdpSocket", reason = "dolm makes no network connections" },
+    { path = "std::process::Command", reason = "dolm starts no other programs, which could reach the network for it" },
+]
