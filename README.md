@@ -15,7 +15,7 @@ runs a language model on your own machine and nowhere else.
 | 0     | Workspace, verified model loading, prompt formats, llama.cpp in-process, CLI | done        |
 | 1     | Evaluation lab and the model decision                                      | done        |
 | 2     | Long texts: segmentation, placeholders, token budget                       | done        |
-| 3     | The desktop app (Tauri 2, Svelte 5)                                        |             |
+| 3     | The desktop app (Tauri 2, Svelte 5)                                        | in progress |
 | 4     | Confidentiality as a tested property                                       |             |
 | 5     | Terminology and consistency                                                |             |
 | 6     | Documents and the encrypted history                                        |             |
@@ -142,6 +142,57 @@ for trying the command line out.
 `dolm bench` translates a whole test set and records every output with its
 timings, for the evaluation in [`lab/`](lab). That's where the model comparison
 lives.
+
+## The desktop app
+
+The window lives in [`app/`](app): a Tauri 2 shell in `app/src-tauri` and a
+Svelte 5 UI in `app/ui`. It runs the same engine and pipeline as the CLI,
+with the model on a worker thread of its own. Paste or drop a `.txt` or
+`.md` file on the left, and the translation streams in on the right,
+paragraph by paragraph. The app detects whether the source is German or
+English and turns the direction to match until you pick one yourself.
+
+On top of the CLI's requirements it needs Rust 1.92 or newer and Node.js
+22.22 or newer (24 LTS is fine). On Windows the WebView2 runtime comes with
+Windows 11. On Linux, Tauri needs `libwebkit2gtk-4.1-dev` and a few more
+libraries; the [CI workflow](.github/workflows/ci.yml) lists them.
+
+```powershell
+cd app
+npm ci
+
+# Build and start it. --features cuda for the GPU, as with the CLI.
+npx tauri build --no-bundle --features cuda
+..\target\release\dolm-app.exe
+
+# Or run it against the Vite dev server, which reloads the UI on save.
+npx tauri dev --features cuda
+```
+
+The Rust side embeds the built UI. `cargo build`, `clippy` or `test` over
+the whole workspace therefore needs `npm run build` in `app/` once first,
+or the app crate won't compile.
+
+The app keeps a small `settings.toml` in its config directory
+(`%APPDATA%\io.github.bitr00t.dolm` on Windows). It holds the model, the
+models directory, GPU layers, the context size, the default direction and
+the theme, and never any text. Models live in `models` in the app's data
+directory unless the settings dialog names another one, such as the
+`models` folder the CLI uses. The dialog can also check a model file the
+way `dolm models import` does. The app switches models only when you press
+Load, and it never keeps two in memory.
+
+| Keys | Does |
+| --- | --- |
+| Ctrl+Enter | translate |
+| Esc | cancel |
+| Ctrl+Shift+S | swap the direction |
+| Ctrl+Shift+C | copy the translation |
+| Ctrl+Shift+Backspace | clear both panes |
+
+`npm test` runs the UI's component tests and `npm run check` the type check.
+[`app/e2e/README.md`](app/e2e/README.md) explains the end-to-end tests and
+the latency measurement.
 
 ## Licence
 

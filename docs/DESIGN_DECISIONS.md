@@ -645,3 +645,159 @@ anyone who wants to try it on their own documents.
 Phase 0's `TooLong` error said splitting would come in Phase 2. It now says
 the document pipeline splits longer texts. The engine still refuses an input
 over the family's budget; only callers that skip the pipeline can hit it.
+
+## Phase 3
+
+### New dependencies
+
+- `tauri` (2.13) and `tauri-build` (2.8) in the new `dolm-app` crate: the
+  window, the webview and the IPC between the two. No Tauri plugins at all.
+- `whatlang` (0.18) in `dolm-app`: language detection from trigram
+  statistics, offline and without a model file. It's asked to choose between
+  German and English only.
+- `toml` (1.2) and `serde` in `dolm-app`, for the settings file. `toml` was
+  already in the tree through `dolm-models`.
+- Dev only in Rust: Tauri's `test` feature for the IPC tests, `tempfile` and
+  `serde_json`.
+- On the npm side, `svelte` and `@tauri-apps/api` are the only packages
+  whose code ends up in the window. Everything else is build and test
+  tooling: Vite, TypeScript, svelte-check, Vitest with jsdom and Testing
+  Library, the Tauri CLI, and WebdriverIO for the end-to-end tests. All of
+  them are pinned to exact versions in `app/package.json`, and
+  `package-lock.json` pins the rest.
+
+None of the new Rust crates opens a socket or reads a file on its own.
+
+### The app needs Rust 1.92
+
+Tauri 2.13 and its webview crate need Rust 1.92, so `dolm-app` says so in its
+own `rust-version`. The rest of the workspace stays at 1.88. The CLI and the
+library crates don't get a newer minimum just because the window exists.
+
+### No plugins, one permission
+
+The window can call dolm's own commands and listen for events, and that's
+all. Its capability file grants `core:event:allow-listen` and
+`core:event:allow-unlisten`. There's no file system plugin, no shell, no
+HTTP client, no dialog. The pieces that would usually come from a plugin are
+small enough to do without:
+
+- Copy uses the webview's own `navigator.clipboard`.
+- A dropped file arrives as a path through Tauri's drag-and-drop event. The
+  `open_file` command reads it, and only if it ends in `.txt`, `.md` or
+  `.markdown`, is at most 5 MB and is valid UTF-8. The page itself never
+  gets file access.
+
+Tauri only lets the app's own page call commands. The IPC tests check that a
+request from any other origin gets refused.
+
+### The content security policy blocks the network
+
+A webview can fetch whatever it likes unless something stops it. The CSP
+does: `default-src 'self'`, no inline scripts, and `connect-src` allows only
+Tauri's IPC. `freezePrototype` is on and `withGlobalTauri` off, so a script
+that did get in would find neither a patched prototype chain nor the Tauri
+API on `window`. The Vite dev server on `localhost:5173` exists only for
+`tauri dev`. A release build embeds the files and serves them itself.
+
+Phase 4 tests this. The CSP is the claim, not the proof.
+
+### The manifest is compiled in
+
+The app embeds `models.toml` with `include_str!`. A window has no working
+directory worth relying on, and a manifest next to the executable would be
+one more file someone could swap. Changing a pin now means a new build,
+which is how it should be.
+
+The models directory is the one thing that's configurable: by default
+`models` in the app's data directory, or whatever the settings name.
+`DOLM_MODELS_DIR` wins over both, for the tests and for pointing the app at
+the directory the CLI uses.
+
+### One thread owns the model
+
+A worker thread holds the engine and takes messages from a queue: load a
+model, or run a job. The commands only queue work and return, so the UI
+never waits on the model. Loading drops the current model before it starts
+on the next one, which keeps a single model in memory. An 8 GB card has no
+room for two.
+
+Each job gets a cancel token when it's queued, not when it starts. Cancel
+therefore works on a job that's still waiting behind another one. The
+status (which model, loading, the last job's numbers) sits behind a mutex
+of its own, so the status bar can read it while a job runs.
+
+Switching models is explicit. Picking one in the status bar does nothing
+until you press Load. At start the app loads the model from the settings,
+but only if `dolm models import` or the settings dialog has checked its
+file. An unchecked file waits for you.
+
+### Long commands don't block the window
+
+Tauri runs synchronous commands on the main thread, the same one that
+draws the window. `translate` and `cancel` return right away, so they can
+stay synchronous. Loading a model and hashing a model file take seconds to
+minutes, so `load_model` and `import_model` are async and do their waiting
+on Tauri's blocking pool.
+
+### Text streams per unit
+
+The job sends its text back over a Tauri `Channel` as each unit finishes,
+the same units Phase 2 streams in the CLI. Per token would be smoother to
+watch, but the pipeline checks each unit before it's final, and a unit that
+gets retried would have to be taken back on screen.
+
+`JobEvent`, the type that carries the text, doesn't implement `Debug`, and
+neither do the job or an opened file. A stray `{:?}` in a log line can't
+print a translation because it won't compile.
+
+### Detection follows until you choose
+
+The app guesses the source language 400 ms after the last keystroke and
+turns the direction to match. It needs at least 12 letters and a reliable
+answer from `whatlang`; anything less leaves the direction alone. Once you
+swap or pick a language yourself, detection keeps quiet until you clear
+the panes. Swap also moves a finished translation over to the source, so
+you can translate it back.
+
+### The settings file has no place for text
+
+`settings.toml` holds the model, the models directory, GPU layers, the
+context size, the default direction, whether to detect, and the theme.
+The struct refuses unknown keys, and a test fails if a key gets added
+without updating the list. There's no history, no last source text and no
+window title that could carry a file name.
+
+A broken file gives the defaults and a notice in the status bar. The app
+doesn't rewrite it until you save, so a typo doesn't cost you the rest of
+the file.
+
+### No GPU clock in the status bar
+
+Phase 2's notes asked for a warning when the GPU drops to its low clock.
+Reading clocks means loading NVIDIA's management library at run time, one
+more native library in a process that holds confidential text, and it would
+only help on NVIDIA cards. The status bar shows the progress per unit while
+a job runs and the speed of the last job after it, which tells the same
+story a little later. If that turns out not to be enough, it's a small
+change with a clear cost.
+
+### Three layers of tests
+
+- Vitest renders the Svelte components in jsdom against a fake of the Rust
+  side, so the UI's logic runs without a window.
+- The Rust tests call the real commands by name with JSON arguments through
+  Tauri's mock runtime, on the mock engine.
+- The end-to-end smoke test drives the built app through `tauri-driver`, on
+  the mock engine, in CI under Xvfb.
+
+The latency spec is the same machinery with a real model and a long
+document. It measures in the page, from a key event's timestamp to the next
+frame, because that's the part the app can make slow.
+
+### What the webview keeps is Phase 4's question
+
+WebView2 and WebKitGTK keep a profile of their own: caches, local storage,
+crash dumps. dolm doesn't use local storage, but that's not the same as
+knowing nothing lands there. Phase 4's leak tests look at those
+directories after a session, and that's where the answer belongs.
