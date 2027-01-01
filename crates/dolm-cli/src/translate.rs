@@ -7,7 +7,7 @@ use dolm_core::{Lang, LangPair, SecretText};
 use dolm_engine::{CancelToken, Engine, MockEngine};
 use dolm_segment::{Event, Format, Totals};
 
-use crate::pipeline::{FormatArg, PipelineArgs, describe, issue_name};
+use crate::pipeline::{FormatArg, PipelineArgs, describe};
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -173,8 +173,8 @@ impl<'a> Report<'a> {
                 .flags
                 .iter()
                 .map(|f| FlagRecord {
-                    line: 1 + source[..f.range.start].matches('\n').count(),
-                    issue: issue_name(&f.issue),
+                    line: f.line(source),
+                    issue: f.issue.name(),
                 })
                 .collect(),
         }

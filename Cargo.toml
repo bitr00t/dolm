@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
+    "app/src-tauri",
     "crates/dolm-cli",
     "crates/dolm-core",
     "crates/dolm-engine",

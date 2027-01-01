@@ -460,3 +460,129 @@ tests.
 - Markdown output can contain backslashes like `14\.` at the start of a line.
   A view that shows Markdown as plain text will show them; one that renders it
   won't.
+
+## Phase 3: The desktop app
+
+### Built
+
+**`dolm-app`**, a Tauri 2 window in `app/src-tauri` with a Svelte 5 UI in
+`app/ui`. One worker thread owns the model and takes jobs from a queue;
+loading drops the current model first, so only one is ever in memory. The
+translation streams back unit by unit over a Tauri channel, with the
+progress, and ends with the job's numbers and its flags. Cancel reaches a
+running job and one that's still queued.
+
+**The window** has the source on the left and the translation on the right,
+a direction that follows `whatlang` until you pick one, a swap button that
+moves a finished translation over, a Markdown switch, cancel, copy and
+clear. Flags show up under the panes with their line numbers. The status
+bar shows the model, its quantization, GPU layers, VRAM, load time and the
+last job's speed, and it switches models only on an explicit Load. `.txt`
+and `.md` files can be dropped on the window. There are keyboard shortcuts
+and a light and a dark theme.
+
+**Settings** live in a TOML file with eight fixed keys and no place for
+text. The settings dialog can also check a model file the way
+`dolm models import` does.
+
+**The window is locked down**: no Tauri plugins, a capability that only
+allows listening for events, and a CSP that allows the app's own files and
+the IPC and nothing else.
+
+**Tests** on three levels: Vitest component tests against a fake of the
+Rust side, IPC tests that call every command by name through Tauri's mock
+runtime, and an end-to-end smoke test that drives the built app through
+`tauri-driver`, all on the mock engine. A second WebDriver spec measures
+input latency during a long job with a real model.
+
+### Measured
+
+Reference machine as before, the ThinkPad P15 Gen 1, with Hy-MT2 7B Q4_K_M,
+a release build with CUDA and WebView2 159. The latency spec loaded the
+model (32 of 32 layers on the GPU, 4.30 GiB of VRAM, 2.3 s), pressed 200
+arrow keys into the translation pane at rest, then started the 20-page
+document from Phase 2 (61,413 characters of Markdown) and pressed 200 more
+while it ran. "Key" is the time from a key event's timestamp to the next
+frame after its handler. "Timer" is how late a 50 ms timer fired.
+
+| Phase | Key p50 | Key p95 | Key max | Timer p50 | Timer p95 | Timer max |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| at rest | 0.2 ms | 4.5 ms | 6.9 ms | 0.2 ms | 9.9 ms | 21.5 ms |
+| during the job | 2.2 ms | 4.6 ms | 6.2 ms | 0.0 ms | 11.7 ms | 17.7 ms |
+
+The document took 1616 s at 12.8 tokens per second. The raw numbers are in
+`lab/results/phase3-latency.json`.
+
+### Decision
+
+**The worker thread is enough.** Every key during the job reached the
+screen within 6.2 ms, well inside one frame at 60 Hz, and the 95th
+percentile is the same as at rest. The window doesn't need a second
+process, a priority tweak or throttled updates.
+
+### Findings
+
+**The job doesn't slow the window down.** The model runs on its own thread
+and the UI only gets a couple of events per unit, and the document has
+190 units. The median key got 2 ms slower, the worst case didn't move.
+
+**The timer numbers are Windows, not dolm.** The lag looks about the same at
+rest and during the job. Its spread is most likely the default Windows
+timer resolution of about 15.6 ms, not load.
+
+**The document was slower than in Phase 2.** 1616 s against 903 s for the
+same text, at 12.8 against 23.2 tokens per second. This run had no GPU log,
+but the speed sits between Phase 2's throttled and unthrottled runs, which
+fits a GPU that dropped to its low clock for much of the job. The app
+doesn't add work per token.
+
+**Testing found three bugs before anyone clicked.** Building the start-up
+reply held two locks in one expression and deadlocked in the IPC tests. The
+model-changed event could fire before the window listened for it, which
+left the status bar on "Loading" for good. And the speed in the status bar
+only refreshed when the next job started. All three are fixed, with tests.
+
+**Nothing turned up by hand.** Translating, cancelling, swapping, copying,
+clearing, dropping files, the themes, the settings and the start with the
+remembered model all worked on the reference machine on the first try.
+
+### Verified
+
+- 152 Rust tests pass: 121 from before (one of them new in `dolm-segment`)
+  and 31 in `dolm-app`, 10 of those through the IPC layer. They include a
+  check that a page from another origin can't call any command.
+- 27 Vitest tests pass, and `svelte-check` reports no errors and no
+  warnings.
+- The end-to-end smoke test passes on Windows with WebView2 and on Linux
+  with WebKitGTK under Xvfb. CI runs the Linux one on every push.
+- The settings file on the reference machine holds only settings after a
+  session.
+- Every commit of the phase builds, passes `cargo fmt --check`, passes
+  clippy with warnings denied on both feature sets and passes its tests on
+  its own. The crates other than `dolm-app` still build on Rust 1.88.
+
+### Deliberately not done
+
+- **No GPU clock in the status bar.** It would take NVIDIA's management
+  library in the process that holds the text. The speed of the last job
+  shows a throttled GPU after the fact.
+- **No streaming per token.** The pipeline checks a unit before it's final.
+- **No installer.** The bundle step is off; packaging is Phase 7.
+- **No glossary, history or document formats.** Phases 5 and 6.
+- **No end-to-end tests on macOS.** Its webview has no WebDriver.
+- **No latency for typing into the source.** The source pane is read-only
+  while a job runs, so the spec presses keys in the translation pane.
+
+### Notes for Phase 4
+
+- WebView2 keeps a profile of its own under
+  `%LOCALAPPDATA%\io.github.bitr00t.dolm`. dolm doesn't use local storage
+  or caching on purpose, but the leak tests should look at what lands there
+  after a session.
+- `DOLM_ENGINE`, `DOLM_CONFIG_DIR` and `DOLM_MODELS_DIR` work in release
+  builds too. None of them exposes text, but Phase 4 should decide whether
+  they belong in a shipped binary.
+- The WebDriver setup drives the real app with a real model. The leak suite
+  can start from `app/e2e`.
+- The IPC surface is ten commands and two event permissions. That's the
+  list to test against.

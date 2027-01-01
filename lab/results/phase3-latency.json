@@ -1,0 +1,37 @@
+{
+  "when": "2027-01-01T16:38:40.137Z",
+  "platform": "win32",
+  "model": "hy-mt2 7B · Q4_K_M\n32/32 layers on Quadro RTX 4000 with Max-Q Design\n4.30 GiB VRAM\nloaded in 2.3 s",
+  "documentChars": 61413,
+  "keysPerPhase": 200,
+  "jobStillRunningAfterKeys": true,
+  "idle": {
+    "keyMs": {
+      "n": 200,
+      "p50": 0.2,
+      "p95": 4.5,
+      "max": 6.9
+    },
+    "lagMs": {
+      "n": 99,
+      "p50": 0.2,
+      "p95": 9.9,
+      "max": 21.5
+    }
+  },
+  "busy": {
+    "keyMs": {
+      "n": 200,
+      "p50": 2.2,
+      "p95": 4.6,
+      "max": 6.2
+    },
+    "lagMs": {
+      "n": 79,
+      "p50": 0,
+      "p95": 11.7,
+      "max": 17.7
+    }
+  },
+  "lastJob": "last job: 12.8 tok/s, 1616 s"
+}
