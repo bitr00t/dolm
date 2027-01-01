@@ -50,6 +50,22 @@
       "text": "  Zeile eins\nZeile zwei\n"
     },
     {
+      "name": "hy_mt2_context_en_de",
+      "family": "hy-mt2",
+      "source": "en",
+      "target": "de",
+      "context": "The tenant pays the rent monthly.\nShe has been late twice.",
+      "text": "She may terminate the lease with three months' notice."
+    },
+    {
+      "name": "hy_mt2_context_de_en",
+      "family": "hy-mt2",
+      "source": "de",
+      "target": "en",
+      "context": "Der Mieter zahlt die Miete monatlich.",
+      "text": "Er kann den Vertrag mit einer Frist von drei Monaten kündigen."
+    },
+    {
       "name": "gemma3_en_de",
       "family": "gemma3",
       "source": "en",

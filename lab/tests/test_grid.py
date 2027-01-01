@@ -92,6 +92,18 @@ def test_cool_down_waits_for_the_threshold(monkeypatch):
     assert slept == [5, 5]
 
 
+def test_cool_down_can_wait_for_the_gpu_to_idle(monkeypatch):
+    # Cool but still stuck in P5, then idle in P8 long enough.
+    states = iter([(55.0, "P5"), (54.0, "P8"), (53.0, "P8"), (52.0, "P8")])
+    monkeypatch.setattr(grid, "gpu_sample", lambda: dict(zip(("temp_c", "pstate"), next(states))))
+    clock = iter([0.0, 0.0, 10.0, 20.0, 80.0])
+    monkeypatch.setattr(grid.time, "monotonic", lambda: next(clock))
+    slept = []
+    monkeypatch.setattr(grid.time, "sleep", slept.append)
+    grid.cool_down(60, poll=10, settle=60)
+    assert slept == [10, 10, 10]
+
+
 def test_cool_down_without_nvidia_smi_goes_on(monkeypatch):
     monkeypatch.setattr(grid, "gpu_sample", lambda: None)
     monkeypatch.setattr(grid.time, "sleep", lambda _: (_ for _ in ()).throw(AssertionError))

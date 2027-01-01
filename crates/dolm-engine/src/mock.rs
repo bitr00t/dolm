@@ -13,21 +13,53 @@ use crate::{Engine, EngineError, Finish, Request, Stats, Translation};
 /// for tests: the output is predictable, it streams in several pieces, and it
 /// honours cancellation and the token limit like the real engine does.
 ///
-/// It runs the same input checks as the real engine by building the
-/// TranslateGemma prompt and throwing it away, so empty input fails here too.
-#[derive(Debug, Default)]
+/// It runs the same input checks as the real engine by building a real
+/// prompt and throwing it away, so empty input fails here too. Tokens are
+/// words, and the prompt around the text costs [`MockEngine::PROMPT_TOKENS`].
+#[derive(Debug)]
 pub struct MockEngine {
     delay: Duration,
+    window: u32,
+    family: Family,
+}
+
+impl Default for MockEngine {
+    fn default() -> Self {
+        Self {
+            delay: Duration::ZERO,
+            window: 4096,
+            family: Family::TranslateGemma,
+        }
+    }
 }
 
 impl MockEngine {
+    /// What the prompt template costs, in tokens.
+    pub const PROMPT_TOKENS: usize = 16;
+
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Sleep this long before each token, to simulate a slow model.
     pub fn with_delay(delay: Duration) -> Self {
-        Self { delay }
+        Self {
+            delay,
+            ..Self::default()
+        }
+    }
+
+    /// Report a different window, to test chunking with small inputs.
+    pub fn window_tokens(mut self, window: u32) -> Self {
+        self.window = window;
+        self
+    }
+
+    /// Accept context, as Hy-MT2 does. The context is checked and then
+    /// ignored.
+    pub fn taking_context(mut self) -> Self {
+        self.family = Family::HyMt2;
+        self
     }
 }
 
@@ -41,7 +73,8 @@ impl Engine for MockEngine {
         request: &Request<'_>,
         sink: &mut dyn FnMut(&str),
     ) -> Result<Translation, EngineError> {
-        Family::TranslateGemma.prompt(request.pair, request.text)?;
+        self.family
+            .prompt_with_context(request.pair, request.text, request.context)?;
 
         let start = Instant::now();
         let words: Vec<&str> = request.text.expose().split_whitespace().collect();
@@ -87,6 +120,25 @@ impl Engine for MockEngine {
             },
         })
     }
+
+    fn count_tokens(&self, text: &str) -> usize {
+        text.split_whitespace().count()
+    }
+
+    fn prompt_tokens(&self, request: &Request<'_>) -> Result<usize, EngineError> {
+        self.family
+            .prompt_with_context(request.pair, request.text, request.context)?;
+        let context = request.context.map_or(0, |c| self.count_tokens(c.expose()));
+        Ok(Self::PROMPT_TOKENS + context + self.count_tokens(request.text.expose()))
+    }
+
+    fn window(&self) -> u32 {
+        self.window
+    }
+
+    fn takes_context(&self) -> bool {
+        self.family.spec().takes_context
+    }
 }
 
 fn ms(d: Duration) -> f64 {
@@ -103,6 +155,7 @@ mod tests {
         Request {
             pair: LangPair::new(Lang::De, Lang::En).unwrap(),
             text,
+            context: None,
             max_new_tokens: max,
             cancel,
         }
@@ -151,6 +204,21 @@ mod tests {
             .unwrap();
         assert_eq!(out.finish, Finish::Cancelled);
         assert_eq!(out.text.expose(), "[de->en] EINS");
+    }
+
+    #[test]
+    fn context_only_where_the_family_takes_it() {
+        let text = SecretText::new("eins zwei");
+        let context = SecretText::new("null");
+        let mut req = request(&text, 10, CancelToken::new());
+        req.context = Some(&context);
+        assert!(MockEngine::new().translate(&req, &mut |_| {}).is_err());
+        let mut engine = MockEngine::new().taking_context();
+        assert!(engine.translate(&req, &mut |_| {}).is_ok());
+        assert_eq!(
+            engine.prompt_tokens(&req).unwrap(),
+            MockEngine::PROMPT_TOKENS + 3
+        );
     }
 
     #[test]

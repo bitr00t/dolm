@@ -1,0 +1,1423 @@
+{
+  "protect": {
+    "none": {
+      "protect-en-de": {
+        "run": {
+          "dolm": "0.1.0",
+          "llama_cpp": "b11429",
+          "created_unix": 1798737431,
+          "model": {
+            "id": "hy-mt2-7b-q4_k_m",
+            "family": "hy-mt2",
+            "quant": "Q4_K_M",
+            "params": "7B",
+            "file": "Hy-MT2-7B-Q4_K_M.gguf",
+            "sha256": "9f96256500f3fc1ab4d64336b58f52a949a95ad7516b0c229476eef782f9f77b",
+            "provenance": "upstream"
+          },
+          "pair": "en-de",
+          "testset": {
+            "file": "lab/data/protect-en-de.jsonl",
+            "sha256": "f4e53867fbafc576d7b62e0b00057c421b477c944b58da78a3d90f9c6f50d980",
+            "segments": 24,
+            "limit": null
+          },
+          "config": {
+            "gpu_layers": null,
+            "context": 2048,
+            "max_tokens": 1024,
+            "threads": null,
+            "decoding": "greedy"
+          },
+          "load": {
+            "load_ms": 2133.7248999999997,
+            "gpu": "Quadro RTX 4000 with Max-Q Design",
+            "gpu_layers": 32,
+            "layers": 32,
+            "vram_bytes": 4617928704
+          },
+          "totals": {
+            "segments": 24,
+            "errors": 0,
+            "length_stops": 0,
+            "prompt_tokens": 1274,
+            "generated_tokens": 919,
+            "prompt_tokens_per_second": 3044.356076871664,
+            "tokens_per_second": 50.17854580401131,
+            "first_token_ms_median": 81.3796,
+            "first_token_ms_p90": 89.46379999999999,
+            "translate_ms": 19272.923100000004,
+            "peak_vram_bytes": 5207228416
+          }
+        },
+        "scores": {
+          "testset": "protect-en-de.jsonl",
+          "testset_sha256": "f4e53867fbafc576d7b62e0b00057c421b477c944b58da78a3d90f9c6f50d980",
+          "hypotheses_sha256": "4144dc11c9499ea6ec27a06ea8ff0fce858668cdab060585b038bd68d144102d",
+          "segments": 24,
+          "missing": 0,
+          "cut_short": 0,
+          "length_ratio": 1.0885,
+          "chrf++": {
+            "score": 79.52,
+            "signature": "nrefs:1|case:mixed|eff:yes|nc:6|nw:2|space:no|version:2.6.0"
+          },
+          "bleu": {
+            "score": 70.29,
+            "signature": "nrefs:1|case:mixed|eff:no|tok:13a|smooth:exp|version:2.6.0"
+          },
+          "comet22": {
+            "model": "Unbabel/wmt22-comet-da",
+            "revision": "2760a223ac957f30acfb18c8aa649b01cf1d75f2",
+            "mean": 0.9148,
+            "ci95": [
+              0.9015,
+              0.9285
+            ]
+          }
+        },
+        "kept": {
+          "segments": 24,
+          "segments_kept": 24,
+          "strings": 32,
+          "strings_kept": 32,
+          "retries": 0,
+          "flagged": 0
+        }
+      },
+      "protect-de-en": {
+        "run": {
+          "dolm": "0.1.0",
+          "llama_cpp": "b11429",
+          "created_unix": 1798737448,
+          "model": {
+            "id": "hy-mt2-7b-q4_k_m",
+            "family": "hy-mt2",
+            "quant": "Q4_K_M",
+            "params": "7B",
+            "file": "Hy-MT2-7B-Q4_K_M.gguf",
+            "sha256": "9f96256500f3fc1ab4d64336b58f52a949a95ad7516b0c229476eef782f9f77b",
+            "provenance": "upstream"
+          },
+          "pair": "de-en",
+          "testset": {
+            "file": "lab/data/protect-de-en.jsonl",
+            "sha256": "a5b816159d616b2af7516f31fcb4e960162faa95c9f92b8ebed11004f4c70b72",
+            "segments": 24,
+            "limit": null
+          },
+          "config": {
+            "gpu_layers": null,
+            "context": 2048,
+            "max_tokens": 1024,
+            "threads": null,
+            "decoding": "greedy"
+          },
+          "load": {
+            "load_ms": 2101.1828,
+            "gpu": "Quadro RTX 4000 with Max-Q Design",
+            "gpu_layers": 32,
+            "layers": 32,
+            "vram_bytes": 4617928704
+          },
+          "totals": {
+            "segments": 24,
+            "errors": 0,
+            "length_stops": 0,
+            "prompt_tokens": 1301,
+            "generated_tokens": 652,
+            "prompt_tokens_per_second": 3217.0902914347507,
+            "tokens_per_second": 48.31243336477988,
+            "first_token_ms_median": 82.0652,
+            "first_token_ms_p90": 89.7936,
+            "translate_ms": 14445.035399999999,
+            "peak_vram_bytes": 5207228416
+          }
+        },
+        "scores": {
+          "testset": "protect-de-en.jsonl",
+          "testset_sha256": "a5b816159d616b2af7516f31fcb4e960162faa95c9f92b8ebed11004f4c70b72",
+          "hypotheses_sha256": "5961a13e6f2c1006cf2f0512e5254f728531cd9382c0fe10ca9178803d6f080d",
+          "segments": 24,
+          "missing": 0,
+          "cut_short": 0,
+          "length_ratio": 1.026,
+          "chrf++": {
+            "score": 76.73,
+            "signature": "nrefs:1|case:mixed|eff:yes|nc:6|nw:2|space:no|version:2.6.0"
+          },
+          "bleu": {
+            "score": 70.12,
+            "signature": "nrefs:1|case:mixed|eff:no|tok:13a|smooth:exp|version:2.6.0"
+          },
+          "comet22": {
+            "model": "Unbabel/wmt22-comet-da",
+            "revision": "2760a223ac957f30acfb18c8aa649b01cf1d75f2",
+            "mean": 0.9095,
+            "ci95": [
+              0.8971,
+              0.9204
+            ]
+          }
+        },
+        "kept": {
+          "segments": 24,
+          "segments_kept": 23,
+          "strings": 33,
+          "strings_kept": 32,
+          "retries": 0,
+          "flagged": 0
+        }
+      }
+    },
+    "double-bracket": {
+      "protect-en-de": {
+        "run": {
+          "dolm": "0.1.0",
+          "llama_cpp": "b11429",
+          "created_unix": 1798737466,
+          "model": {
+            "id": "hy-mt2-7b-q4_k_m",
+            "family": "hy-mt2",
+            "quant": "Q4_K_M",
+            "params": "7B",
+            "file": "Hy-MT2-7B-Q4_K_M.gguf",
+            "sha256": "9f96256500f3fc1ab4d64336b58f52a949a95ad7516b0c229476eef782f9f77b",
+            "provenance": "upstream"
+          },
+          "pair": "en-de",
+          "testset": {
+            "file": "lab/data/protect-en-de.jsonl",
+            "sha256": "f4e53867fbafc576d7b62e0b00057c421b477c944b58da78a3d90f9c6f50d980",
+            "segments": 24,
+            "limit": null
+          },
+          "config": {
+            "gpu_layers": null,
+            "context": 2048,
+            "max_tokens": 1024,
+            "threads": null,
+            "decoding": "greedy",
+            "pipeline": {
+              "documents": false,
+              "chunking": "tokens:512",
+              "context_tokens": 0,
+              "placeholders": "double-bracket"
+            }
+          },
+          "load": {
+            "load_ms": 2143.2590999999998,
+            "gpu": "Quadro RTX 4000 with Max-Q Design",
+            "gpu_layers": 32,
+            "layers": 32,
+            "vram_bytes": 4617928704
+          },
+          "totals": {
+            "segments": 24,
+            "errors": 0,
+            "length_stops": 0,
+            "prompt_tokens": 1007,
+            "generated_tokens": 666,
+            "prompt_tokens_per_second": 2642.8587175495272,
+            "tokens_per_second": 48.56988100291642,
+            "first_token_ms_median": null,
+            "first_token_ms_p90": null,
+            "translate_ms": 14093.2284,
+            "peak_vram_bytes": null
+          }
+        },
+        "scores": {
+          "testset": "protect-en-de.jsonl",
+          "testset_sha256": "f4e53867fbafc576d7b62e0b00057c421b477c944b58da78a3d90f9c6f50d980",
+          "hypotheses_sha256": "aaa66a35655941126468ed7649fc53039fc2d8a1950c1de904b01a3a89e0ebba",
+          "segments": 24,
+          "missing": 0,
+          "cut_short": 0,
+          "length_ratio": 1.0912,
+          "chrf++": {
+            "score": 76.27,
+            "signature": "nrefs:1|case:mixed|eff:yes|nc:6|nw:2|space:no|version:2.6.0"
+          },
+          "bleu": {
+            "score": 65.72,
+            "signature": "nrefs:1|case:mixed|eff:no|tok:13a|smooth:exp|version:2.6.0"
+          },
+          "comet22": {
+            "model": "Unbabel/wmt22-comet-da",
+            "revision": "2760a223ac957f30acfb18c8aa649b01cf1d75f2",
+            "mean": 0.9055,
+            "ci95": [
+              0.8876,
+              0.9213
+            ]
+          }
+        },
+        "kept": {
+          "segments": 24,
+          "segments_kept": 24,
+          "strings": 32,
+          "strings_kept": 32,
+          "retries": 0,
+          "flagged": 0
+        }
+      },
+      "protect-de-en": {
+        "run": {
+          "dolm": "0.1.0",
+          "llama_cpp": "b11429",
+          "created_unix": 1798737479,
+          "model": {
+            "id": "hy-mt2-7b-q4_k_m",
+            "family": "hy-mt2",
+            "quant": "Q4_K_M",
+            "params": "7B",
+            "file": "Hy-MT2-7B-Q4_K_M.gguf",
+            "sha256": "9f96256500f3fc1ab4d64336b58f52a949a95ad7516b0c229476eef782f9f77b",
+            "provenance": "upstream"
+          },
+          "pair": "de-en",
+          "testset": {
+            "file": "lab/data/protect-de-en.jsonl",
+            "sha256": "a5b816159d616b2af7516f31fcb4e960162faa95c9f92b8ebed11004f4c70b72",
+            "segments": 24,
+            "limit": null
+          },
+          "config": {
+            "gpu_layers": null,
+            "context": 2048,
+            "max_tokens": 1024,
+            "threads": null,
+            "decoding": "greedy",
+            "pipeline": {
+              "documents": false,
+              "chunking": "tokens:512",
+              "context_tokens": 0,
+              "placeholders": "double-bracket"
+            }
+          },
+          "load": {
+            "load_ms": 2112.8903999999998,
+            "gpu": "Quadro RTX 4000 with Max-Q Design",
+            "gpu_layers": 32,
+            "layers": 32,
+            "vram_bytes": 4617928704
+          },
+          "totals": {
+            "segments": 24,
+            "errors": 0,
+            "length_stops": 0,
+            "prompt_tokens": 1060,
+            "generated_tokens": 406,
+            "prompt_tokens_per_second": 2733.1633271364435,
+            "tokens_per_second": 46.18617385033257,
+            "first_token_ms_median": null,
+            "first_token_ms_p90": null,
+            "translate_ms": 9178.3385,
+            "peak_vram_bytes": null
+          }
+        },
+        "scores": {
+          "testset": "protect-de-en.jsonl",
+          "testset_sha256": "a5b816159d616b2af7516f31fcb4e960162faa95c9f92b8ebed11004f4c70b72",
+          "hypotheses_sha256": "b420475d08c654fe97372cf64fe9d08a0a69c3d139da2d26ab23dab0374e5c1f",
+          "segments": 24,
+          "missing": 0,
+          "cut_short": 0,
+          "length_ratio": 1.0135,
+          "chrf++": {
+            "score": 76.23,
+            "signature": "nrefs:1|case:mixed|eff:yes|nc:6|nw:2|space:no|version:2.6.0"
+          },
+          "bleu": {
+            "score": 69.85,
+            "signature": "nrefs:1|case:mixed|eff:no|tok:13a|smooth:exp|version:2.6.0"
+          },
+          "comet22": {
+            "model": "Unbabel/wmt22-comet-da",
+            "revision": "2760a223ac957f30acfb18c8aa649b01cf1d75f2",
+            "mean": 0.9063,
+            "ci95": [
+              0.8929,
+              0.919
+            ]
+          }
+        },
+        "kept": {
+          "segments": 24,
+          "segments_kept": 24,
+          "strings": 33,
+          "strings_kept": 33,
+          "retries": 0,
+          "flagged": 1
+        }
+      }
+    },
+    "white-bracket": {
+      "protect-en-de": {
+        "run": {
+          "dolm": "0.1.0",
+          "llama_cpp": "b11429",
+          "created_unix": 1798737498,
+          "model": {
+            "id": "hy-mt2-7b-q4_k_m",
+            "family": "hy-mt2",
+            "quant": "Q4_K_M",
+            "params": "7B",
+            "file": "Hy-MT2-7B-Q4_K_M.gguf",
+            "sha256": "9f96256500f3fc1ab4d64336b58f52a949a95ad7516b0c229476eef782f9f77b",
+            "provenance": "upstream"
+          },
+          "pair": "en-de",
+          "testset": {
+            "file": "lab/data/protect-en-de.jsonl",
+            "sha256": "f4e53867fbafc576d7b62e0b00057c421b477c944b58da78a3d90f9c6f50d980",
+            "segments": 24,
+            "limit": null
+          },
+          "config": {
+            "gpu_layers": null,
+            "context": 2048,
+            "max_tokens": 1024,
+            "threads": null,
+            "decoding": "greedy",
+            "pipeline": {
+              "documents": false,
+              "chunking": "tokens:512",
+              "context_tokens": 0,
+              "placeholders": "white-bracket"
+            }
+          },
+          "load": {
+            "load_ms": 2145.9611,
+            "gpu": "Quadro RTX 4000 with Max-Q Design",
+            "gpu_layers": 32,
+            "layers": 32,
+            "vram_bytes": 4617928704
+          },
+          "totals": {
+            "segments": 24,
+            "errors": 0,
+            "length_stops": 0,
+            "prompt_tokens": 1081,
+            "generated_tokens": 731,
+            "prompt_tokens_per_second": 2694.7062358892495,
+            "tokens_per_second": 47.96217793192483,
+            "first_token_ms_median": null,
+            "first_token_ms_p90": null,
+            "translate_ms": 15642.332999999999,
+            "peak_vram_bytes": null
+          }
+        },
+        "scores": {
+          "testset": "protect-en-de.jsonl",
+          "testset_sha256": "f4e53867fbafc576d7b62e0b00057c421b477c944b58da78a3d90f9c6f50d980",
+          "hypotheses_sha256": "0c17462504ab915ef99fd49768fe7cd6217ea613587b40ac7c9c9d053c6f06a6",
+          "segments": 24,
+          "missing": 0,
+          "cut_short": 0,
+          "length_ratio": 1.0824,
+          "chrf++": {
+            "score": 75.58,
+            "signature": "nrefs:1|case:mixed|eff:yes|nc:6|nw:2|space:no|version:2.6.0"
+          },
+          "bleu": {
+            "score": 65.61,
+            "signature": "nrefs:1|case:mixed|eff:no|tok:13a|smooth:exp|version:2.6.0"
+          },
+          "comet22": {
+            "model": "Unbabel/wmt22-comet-da",
+            "revision": "2760a223ac957f30acfb18c8aa649b01cf1d75f2",
+            "mean": 0.9035,
+            "ci95": [
+              0.8852,
+              0.9199
+            ]
+          }
+        },
+        "kept": {
+          "segments": 24,
+          "segments_kept": 24,
+          "strings": 32,
+          "strings_kept": 32,
+          "retries": 0,
+          "flagged": 0
+        }
+      },
+      "protect-de-en": {
+        "run": {
+          "dolm": "0.1.0",
+          "llama_cpp": "b11429",
+          "created_unix": 1798737513,
+          "model": {
+            "id": "hy-mt2-7b-q4_k_m",
+            "family": "hy-mt2",
+            "quant": "Q4_K_M",
+            "params": "7B",
+            "file": "Hy-MT2-7B-Q4_K_M.gguf",
+            "sha256": "9f96256500f3fc1ab4d64336b58f52a949a95ad7516b0c229476eef782f9f77b",
+            "provenance": "upstream"
+          },
+          "pair": "de-en",
+          "testset": {
+            "file": "lab/data/protect-de-en.jsonl",
+            "sha256": "a5b816159d616b2af7516f31fcb4e960162faa95c9f92b8ebed11004f4c70b72",
+            "segments": 24,
+            "limit": null
+          },
+          "config": {
+            "gpu_layers": null,
+            "context": 2048,
+            "max_tokens": 1024,
+            "threads": null,
+            "decoding": "greedy",
+            "pipeline": {
+              "documents": false,
+              "chunking": "tokens:512",
+              "context_tokens": 0,
+              "placeholders": "white-bracket"
+            }
+          },
+          "load": {
+            "load_ms": 2164.2661,
+            "gpu": "Quadro RTX 4000 with Max-Q Design",
+            "gpu_layers": 32,
+            "layers": 32,
+            "vram_bytes": 4617928704
+          },
+          "totals": {
+            "segments": 24,
+            "errors": 0,
+            "length_stops": 0,
+            "prompt_tokens": 1136,
+            "generated_tokens": 484,
+            "prompt_tokens_per_second": 2847.0806896752224,
+            "tokens_per_second": 46.137464860696326,
+            "first_token_ms_median": null,
+            "first_token_ms_p90": null,
+            "translate_ms": 10889.395199999999,
+            "peak_vram_bytes": null
+          }
+        },
+        "scores": {
+          "testset": "protect-de-en.jsonl",
+          "testset_sha256": "a5b816159d616b2af7516f31fcb4e960162faa95c9f92b8ebed11004f4c70b72",
+          "hypotheses_sha256": "ec2126d35c98034ec5cc7140672bf1a54728d815aa58481246406457321e7925",
+          "segments": 24,
+          "missing": 0,
+          "cut_short": 0,
+          "length_ratio": 1.0098,
+          "chrf++": {
+            "score": 76.57,
+            "signature": "nrefs:1|case:mixed|eff:yes|nc:6|nw:2|space:no|version:2.6.0"
+          },
+          "bleu": {
+            "score": 70.24,
+            "signature": "nrefs:1|case:mixed|eff:no|tok:13a|smooth:exp|version:2.6.0"
+          },
+          "comet22": {
+            "model": "Unbabel/wmt22-comet-da",
+            "revision": "2760a223ac957f30acfb18c8aa649b01cf1d75f2",
+            "mean": 0.9084,
+            "ci95": [
+              0.8937,
+              0.9214
+            ]
+          }
+        },
+        "kept": {
+          "segments": 24,
+          "segments_kept": 24,
+          "strings": 33,
+          "strings_kept": 33,
+          "retries": 0,
+          "flagged": 1
+        }
+      }
+    },
+    "brace": {
+      "protect-en-de": {
+        "run": {
+          "dolm": "0.1.0",
+          "llama_cpp": "b11429",
+          "created_unix": 1798737531,
+          "model": {
+            "id": "hy-mt2-7b-q4_k_m",
+            "family": "hy-mt2",
+            "quant": "Q4_K_M",
+            "params": "7B",
+            "file": "Hy-MT2-7B-Q4_K_M.gguf",
+            "sha256": "9f96256500f3fc1ab4d64336b58f52a949a95ad7516b0c229476eef782f9f77b",
+            "provenance": "upstream"
+          },
+          "pair": "en-de",
+          "testset": {
+            "file": "lab/data/protect-en-de.jsonl",
+            "sha256": "f4e53867fbafc576d7b62e0b00057c421b477c944b58da78a3d90f9c6f50d980",
+            "segments": 24,
+            "limit": null
+          },
+          "config": {
+            "gpu_layers": null,
+            "context": 2048,
+            "max_tokens": 1024,
+            "threads": null,
+            "decoding": "greedy",
+            "pipeline": {
+              "documents": false,
+              "chunking": "tokens:512",
+              "context_tokens": 0,
+              "placeholders": "brace"
+            }
+          },
+          "load": {
+            "load_ms": 2191.0794,
+            "gpu": "Quadro RTX 4000 with Max-Q Design",
+            "gpu_layers": 32,
+            "layers": 32,
+            "vram_bytes": 4617928704
+          },
+          "totals": {
+            "segments": 24,
+            "errors": 0,
+            "length_stops": 0,
+            "prompt_tokens": 1004,
+            "generated_tokens": 656,
+            "prompt_tokens_per_second": 2578.636866802105,
+            "tokens_per_second": 47.185989771846884,
+            "first_token_ms_median": null,
+            "first_token_ms_p90": null,
+            "translate_ms": 14291.784700000002,
+            "peak_vram_bytes": null
+          }
+        },
+        "scores": {
+          "testset": "protect-en-de.jsonl",
+          "testset_sha256": "f4e53867fbafc576d7b62e0b00057c421b477c944b58da78a3d90f9c6f50d980",
+          "hypotheses_sha256": "c7910c309ea119c3af3d21896cc96f058390c816eda4f2a62e2158bc2a7bf3bc",
+          "segments": 24,
+          "missing": 0,
+          "cut_short": 0,
+          "length_ratio": 1.087,
+          "chrf++": {
+            "score": 75.96,
+            "signature": "nrefs:1|case:mixed|eff:yes|nc:6|nw:2|space:no|version:2.6.0"
+          },
+          "bleu": {
+            "score": 66.09,
+            "signature": "nrefs:1|case:mixed|eff:no|tok:13a|smooth:exp|version:2.6.0"
+          },
+          "comet22": {
+            "model": "Unbabel/wmt22-comet-da",
+            "revision": "2760a223ac957f30acfb18c8aa649b01cf1d75f2",
+            "mean": 0.905,
+            "ci95": [
+              0.8866,
+              0.9214
+            ]
+          }
+        },
+        "kept": {
+          "segments": 24,
+          "segments_kept": 24,
+          "strings": 32,
+          "strings_kept": 32,
+          "retries": 0,
+          "flagged": 0
+        }
+      },
+      "protect-de-en": {
+        "run": {
+          "dolm": "0.1.0",
+          "llama_cpp": "b11429",
+          "created_unix": 1798737544,
+          "model": {
+            "id": "hy-mt2-7b-q4_k_m",
+            "family": "hy-mt2",
+            "quant": "Q4_K_M",
+            "params": "7B",
+            "file": "Hy-MT2-7B-Q4_K_M.gguf",
+            "sha256": "9f96256500f3fc1ab4d64336b58f52a949a95ad7516b0c229476eef782f9f77b",
+            "provenance": "upstream"
+          },
+          "pair": "de-en",
+          "testset": {
+            "file": "lab/data/protect-de-en.jsonl",
+            "sha256": "a5b816159d616b2af7516f31fcb4e960162faa95c9f92b8ebed11004f4c70b72",
+            "segments": 24,
+            "limit": null
+          },
+          "config": {
+            "gpu_layers": null,
+            "context": 2048,
+            "max_tokens": 1024,
+            "threads": null,
+            "decoding": "greedy",
+            "pipeline": {
+              "documents": false,
+              "chunking": "tokens:512",
+              "context_tokens": 0,
+              "placeholders": "brace"
+            }
+          },
+          "load": {
+            "load_ms": 2197.075,
+            "gpu": "Quadro RTX 4000 with Max-Q Design",
+            "gpu_layers": 32,
+            "layers": 32,
+            "vram_bytes": 4617928704
+          },
+          "totals": {
+            "segments": 24,
+            "errors": 0,
+            "length_stops": 0,
+            "prompt_tokens": 1058,
+            "generated_tokens": 401,
+            "prompt_tokens_per_second": 2653.632265760519,
+            "tokens_per_second": 45.128204897355566,
+            "first_token_ms_median": null,
+            "first_token_ms_p90": null,
+            "translate_ms": 9284.4943,
+            "peak_vram_bytes": null
+          }
+        },
+        "scores": {
+          "testset": "protect-de-en.jsonl",
+          "testset_sha256": "a5b816159d616b2af7516f31fcb4e960162faa95c9f92b8ebed11004f4c70b72",
+          "hypotheses_sha256": "8f48a4946ca6bb91d734fccc942841d56b73ffe7a9105442806fcd1c936f1c64",
+          "segments": 24,
+          "missing": 0,
+          "cut_short": 0,
+          "length_ratio": 1.0065,
+          "chrf++": {
+            "score": 76.47,
+            "signature": "nrefs:1|case:mixed|eff:yes|nc:6|nw:2|space:no|version:2.6.0"
+          },
+          "bleu": {
+            "score": 69.63,
+            "signature": "nrefs:1|case:mixed|eff:no|tok:13a|smooth:exp|version:2.6.0"
+          },
+          "comet22": {
+            "model": "Unbabel/wmt22-comet-da",
+            "revision": "2760a223ac957f30acfb18c8aa649b01cf1d75f2",
+            "mean": 0.9062,
+            "ci95": [
+              0.8934,
+              0.9184
+            ]
+          }
+        },
+        "kept": {
+          "segments": 24,
+          "segments_kept": 24,
+          "strings": 33,
+          "strings_kept": 33,
+          "retries": 0,
+          "flagged": 1
+        }
+      }
+    },
+    "tag": {
+      "protect-en-de": {
+        "run": {
+          "dolm": "0.1.0",
+          "llama_cpp": "b11429",
+          "created_unix": 1798737563,
+          "model": {
+            "id": "hy-mt2-7b-q4_k_m",
+            "family": "hy-mt2",
+            "quant": "Q4_K_M",
+            "params": "7B",
+            "file": "Hy-MT2-7B-Q4_K_M.gguf",
+            "sha256": "9f96256500f3fc1ab4d64336b58f52a949a95ad7516b0c229476eef782f9f77b",
+            "provenance": "upstream"
+          },
+          "pair": "en-de",
+          "testset": {
+            "file": "lab/data/protect-en-de.jsonl",
+            "sha256": "f4e53867fbafc576d7b62e0b00057c421b477c944b58da78a3d90f9c6f50d980",
+            "segments": 24,
+            "limit": null
+          },
+          "config": {
+            "gpu_layers": null,
+            "context": 2048,
+            "max_tokens": 1024,
+            "threads": null,
+            "decoding": "greedy",
+            "pipeline": {
+              "documents": false,
+              "chunking": "tokens:512",
+              "context_tokens": 0,
+              "placeholders": "tag"
+            }
+          },
+          "load": {
+            "load_ms": 2197.0658,
+            "gpu": "Quadro RTX 4000 with Max-Q Design",
+            "gpu_layers": 32,
+            "layers": 32,
+            "vram_bytes": 4617928704
+          },
+          "totals": {
+            "segments": 24,
+            "errors": 0,
+            "length_stops": 0,
+            "prompt_tokens": 1041,
+            "generated_tokens": 693,
+            "prompt_tokens_per_second": 2579.5382403534936,
+            "tokens_per_second": 46.734144792293876,
+            "first_token_ms_median": null,
+            "first_token_ms_p90": null,
+            "translate_ms": 15232.119100000002,
+            "peak_vram_bytes": null
+          }
+        },
+        "scores": {
+          "testset": "protect-en-de.jsonl",
+          "testset_sha256": "f4e53867fbafc576d7b62e0b00057c421b477c944b58da78a3d90f9c6f50d980",
+          "hypotheses_sha256": "7f118ed9d88934c016b389cf9ae07ab78120f157b23f8826b869e8ca3290e45a",
+          "segments": 24,
+          "missing": 0,
+          "cut_short": 0,
+          "length_ratio": 1.087,
+          "chrf++": {
+            "score": 76.35,
+            "signature": "nrefs:1|case:mixed|eff:yes|nc:6|nw:2|space:no|version:2.6.0"
+          },
+          "bleu": {
+            "score": 66.58,
+            "signature": "nrefs:1|case:mixed|eff:no|tok:13a|smooth:exp|version:2.6.0"
+          },
+          "comet22": {
+            "model": "Unbabel/wmt22-comet-da",
+            "revision": "2760a223ac957f30acfb18c8aa649b01cf1d75f2",
+            "mean": 0.9052,
+            "ci95": [
+              0.8866,
+              0.9216
+            ]
+          }
+        },
+        "kept": {
+          "segments": 24,
+          "segments_kept": 24,
+          "strings": 32,
+          "strings_kept": 32,
+          "retries": 0,
+          "flagged": 0
+        }
+      },
+      "protect-de-en": {
+        "run": {
+          "dolm": "0.1.0",
+          "llama_cpp": "b11429",
+          "created_unix": 1798737577,
+          "model": {
+            "id": "hy-mt2-7b-q4_k_m",
+            "family": "hy-mt2",
+            "quant": "Q4_K_M",
+            "params": "7B",
+            "file": "Hy-MT2-7B-Q4_K_M.gguf",
+            "sha256": "9f96256500f3fc1ab4d64336b58f52a949a95ad7516b0c229476eef782f9f77b",
+            "provenance": "upstream"
+          },
+          "pair": "de-en",
+          "testset": {
+            "file": "lab/data/protect-de-en.jsonl",
+            "sha256": "a5b816159d616b2af7516f31fcb4e960162faa95c9f92b8ebed11004f4c70b72",
+            "segments": 24,
+            "limit": null
+          },
+          "config": {
+            "gpu_layers": null,
+            "context": 2048,
+            "max_tokens": 1024,
+            "threads": null,
+            "decoding": "greedy",
+            "pipeline": {
+              "documents": false,
+              "chunking": "tokens:512",
+              "context_tokens": 0,
+              "placeholders": "tag"
+            }
+          },
+          "load": {
+            "load_ms": 2208.0146,
+            "gpu": "Quadro RTX 4000 with Max-Q Design",
+            "gpu_layers": 32,
+            "layers": 32,
+            "vram_bytes": 4617928704
+          },
+          "totals": {
+            "segments": 24,
+            "errors": 0,
+            "length_stops": 0,
+            "prompt_tokens": 1092,
+            "generated_tokens": 436,
+            "prompt_tokens_per_second": 2798.119520189124,
+            "tokens_per_second": 44.848886767824574,
+            "first_token_ms_median": null,
+            "first_token_ms_p90": null,
+            "translate_ms": 10111.796599999998,
+            "peak_vram_bytes": null
+          }
+        },
+        "scores": {
+          "testset": "protect-de-en.jsonl",
+          "testset_sha256": "a5b816159d616b2af7516f31fcb4e960162faa95c9f92b8ebed11004f4c70b72",
+          "hypotheses_sha256": "c8f763a06b5eb34c7ca3e5f8f3ca465178812d74dee4288150c3cf3d97b35885",
+          "segments": 24,
+          "missing": 0,
+          "cut_short": 0,
+          "length_ratio": 1.007,
+          "chrf++": {
+            "score": 77.07,
+            "signature": "nrefs:1|case:mixed|eff:yes|nc:6|nw:2|space:no|version:2.6.0"
+          },
+          "bleu": {
+            "score": 70.79,
+            "signature": "nrefs:1|case:mixed|eff:no|tok:13a|smooth:exp|version:2.6.0"
+          },
+          "comet22": {
+            "model": "Unbabel/wmt22-comet-da",
+            "revision": "2760a223ac957f30acfb18c8aa649b01cf1d75f2",
+            "mean": 0.9086,
+            "ci95": [
+              0.895,
+              0.9214
+            ]
+          }
+        },
+        "kept": {
+          "segments": 24,
+          "segments_kept": 24,
+          "strings": 33,
+          "strings_kept": 33,
+          "retries": 0,
+          "flagged": 1
+        }
+      }
+    }
+  },
+  "docs": {
+    "segments": {
+      "run": {
+        "dolm": "0.1.0",
+        "llama_cpp": "b11429",
+        "created_unix": 1798738453,
+        "model": {
+          "id": "hy-mt2-7b-q4_k_m",
+          "family": "hy-mt2",
+          "quant": "Q4_K_M",
+          "params": "7B",
+          "file": "Hy-MT2-7B-Q4_K_M.gguf",
+          "sha256": "9f96256500f3fc1ab4d64336b58f52a949a95ad7516b0c229476eef782f9f77b",
+          "provenance": "upstream"
+        },
+        "pair": "en-de",
+        "testset": {
+          "file": "lab/data/wmt24pp-en-de-docs.jsonl",
+          "sha256": "ca6e4cf0f9f04091e679186e65b516e9e9e5642cd24d87ff79b093d379dd033d",
+          "segments": 185,
+          "limit": null
+        },
+        "config": {
+          "gpu_layers": null,
+          "context": 2048,
+          "max_tokens": 1024,
+          "threads": null,
+          "decoding": "greedy"
+        },
+        "load": {
+          "load_ms": 2308.1571,
+          "gpu": "Quadro RTX 4000 with Max-Q Design",
+          "gpu_layers": 32,
+          "layers": 32,
+          "vram_bytes": 4617928704
+        },
+        "totals": {
+          "segments": 185,
+          "errors": 0,
+          "length_stops": 0,
+          "prompt_tokens": 13850,
+          "generated_tokens": 14806,
+          "prompt_tokens_per_second": 4797.3741563895455,
+          "tokens_per_second": 17.14178691726765,
+          "first_token_ms_median": 96.5983,
+          "first_token_ms_p90": 688.6484,
+          "translate_ms": 871550.6425000003,
+          "peak_vram_bytes": 5213519872
+        }
+      },
+      "scores": {
+        "testset": "wmt24pp-en-de-docs.jsonl",
+        "testset_sha256": "ca6e4cf0f9f04091e679186e65b516e9e9e5642cd24d87ff79b093d379dd033d",
+        "hypotheses_sha256": "c3a1b26b498eac7ca3c9fa30ce194bfc482578289cc70b2533213c17985fbf7f",
+        "segments": 185,
+        "missing": 0,
+        "cut_short": 0,
+        "length_ratio": 1.0285,
+        "chrf++": {
+          "score": 54.16,
+          "signature": "nrefs:1|case:mixed|eff:yes|nc:6|nw:2|space:no|version:2.6.0"
+        },
+        "bleu": {
+          "score": 25.91,
+          "signature": "nrefs:1|case:mixed|eff:no|tok:13a|smooth:exp|version:2.6.0"
+        },
+        "comet22": {
+          "model": "Unbabel/wmt22-comet-da",
+          "revision": "2760a223ac957f30acfb18c8aa649b01cf1d75f2",
+          "mean": 0.8331,
+          "ci95": [
+            0.8219,
+            0.8425
+          ]
+        }
+      },
+      "chunks": null,
+      "flagged": 0
+    },
+    "sentences": {
+      "run": {
+        "dolm": "0.1.0",
+        "llama_cpp": "b11429",
+        "created_unix": 1798740677,
+        "model": {
+          "id": "hy-mt2-7b-q4_k_m",
+          "family": "hy-mt2",
+          "quant": "Q4_K_M",
+          "params": "7B",
+          "file": "Hy-MT2-7B-Q4_K_M.gguf",
+          "sha256": "9f96256500f3fc1ab4d64336b58f52a949a95ad7516b0c229476eef782f9f77b",
+          "provenance": "upstream"
+        },
+        "pair": "en-de",
+        "testset": {
+          "file": "lab/data/wmt24pp-en-de-docs.jsonl",
+          "sha256": "ca6e4cf0f9f04091e679186e65b516e9e9e5642cd24d87ff79b093d379dd033d",
+          "segments": 185,
+          "limit": null
+        },
+        "config": {
+          "gpu_layers": null,
+          "context": 2048,
+          "max_tokens": 1024,
+          "threads": null,
+          "decoding": "greedy",
+          "pipeline": {
+            "documents": true,
+            "chunking": "sentences",
+            "context_tokens": 0,
+            "placeholders": "double-bracket"
+          }
+        },
+        "load": {
+          "load_ms": 2386.4984,
+          "gpu": "Quadro RTX 4000 with Max-Q Design",
+          "gpu_layers": 32,
+          "layers": 32,
+          "vram_bytes": 4617928704
+        },
+        "totals": {
+          "segments": 185,
+          "errors": 0,
+          "length_stops": 0,
+          "prompt_tokens": 19815,
+          "generated_tokens": 14860,
+          "prompt_tokens_per_second": 2484.949003115335,
+          "tokens_per_second": 6.7689814289398225,
+          "first_token_ms_median": null,
+          "first_token_ms_p90": null,
+          "translate_ms": 2203282.1422,
+          "peak_vram_bytes": null
+        }
+      },
+      "scores": {
+        "testset": "wmt24pp-en-de-docs.jsonl",
+        "testset_sha256": "ca6e4cf0f9f04091e679186e65b516e9e9e5642cd24d87ff79b093d379dd033d",
+        "hypotheses_sha256": "7b9430686b58c86640f99f2285834d10a157b10267594c396316971c7642801d",
+        "segments": 185,
+        "missing": 0,
+        "cut_short": 0,
+        "length_ratio": 1.031,
+        "chrf++": {
+          "score": 53.69,
+          "signature": "nrefs:1|case:mixed|eff:yes|nc:6|nw:2|space:no|version:2.6.0"
+        },
+        "bleu": {
+          "score": 24.88,
+          "signature": "nrefs:1|case:mixed|eff:no|tok:13a|smooth:exp|version:2.6.0"
+        },
+        "comet22": {
+          "model": "Unbabel/wmt22-comet-da",
+          "revision": "2760a223ac957f30acfb18c8aa649b01cf1d75f2",
+          "mean": 0.8273,
+          "ci95": [
+            0.8161,
+            0.8368
+          ]
+        }
+      },
+      "chunks": 448,
+      "flagged": 3
+    },
+    "paragraphs": {
+      "run": {
+        "dolm": "0.1.0",
+        "llama_cpp": "b11429",
+        "created_unix": 1798742795,
+        "model": {
+          "id": "hy-mt2-7b-q4_k_m",
+          "family": "hy-mt2",
+          "quant": "Q4_K_M",
+          "params": "7B",
+          "file": "Hy-MT2-7B-Q4_K_M.gguf",
+          "sha256": "9f96256500f3fc1ab4d64336b58f52a949a95ad7516b0c229476eef782f9f77b",
+          "provenance": "upstream"
+        },
+        "pair": "en-de",
+        "testset": {
+          "file": "lab/data/wmt24pp-en-de-docs.jsonl",
+          "sha256": "ca6e4cf0f9f04091e679186e65b516e9e9e5642cd24d87ff79b093d379dd033d",
+          "segments": 185,
+          "limit": null
+        },
+        "config": {
+          "gpu_layers": null,
+          "context": 2048,
+          "max_tokens": 1024,
+          "threads": null,
+          "decoding": "greedy",
+          "pipeline": {
+            "documents": true,
+            "chunking": "tokens:512",
+            "context_tokens": 0,
+            "placeholders": "double-bracket"
+          }
+        },
+        "load": {
+          "load_ms": 2260.1477999999997,
+          "gpu": "Quadro RTX 4000 with Max-Q Design",
+          "gpu_layers": 32,
+          "layers": 32,
+          "vram_bytes": 4617928704
+        },
+        "totals": {
+          "segments": 185,
+          "errors": 0,
+          "length_stops": 0,
+          "prompt_tokens": 13816,
+          "generated_tokens": 14771,
+          "prompt_tokens_per_second": 3997.2130606564333,
+          "tokens_per_second": 7.0196948982601715,
+          "first_token_ms_median": null,
+          "first_token_ms_p90": null,
+          "translate_ms": 2107678.9156,
+          "peak_vram_bytes": null
+        }
+      },
+      "scores": {
+        "testset": "wmt24pp-en-de-docs.jsonl",
+        "testset_sha256": "ca6e4cf0f9f04091e679186e65b516e9e9e5642cd24d87ff79b093d379dd033d",
+        "hypotheses_sha256": "67f8ff98a23655c2e499c5babb0a1490aa8cf67e77c4db66db677977d4c05885",
+        "segments": 185,
+        "missing": 0,
+        "cut_short": 0,
+        "length_ratio": 1.0284,
+        "chrf++": {
+          "score": 54.18,
+          "signature": "nrefs:1|case:mixed|eff:yes|nc:6|nw:2|space:no|version:2.6.0"
+        },
+        "bleu": {
+          "score": 25.92,
+          "signature": "nrefs:1|case:mixed|eff:no|tok:13a|smooth:exp|version:2.6.0"
+        },
+        "comet22": {
+          "model": "Unbabel/wmt22-comet-da",
+          "revision": "2760a223ac957f30acfb18c8aa649b01cf1d75f2",
+          "mean": 0.8333,
+          "ci95": [
+            0.8221,
+            0.8427
+          ]
+        }
+      },
+      "chunks": 185,
+      "flagged": 3
+    },
+    "sentences-context": {
+      "run": {
+        "dolm": "0.1.0",
+        "llama_cpp": "b11429",
+        "created_unix": 1798745477,
+        "model": {
+          "id": "hy-mt2-7b-q4_k_m",
+          "family": "hy-mt2",
+          "quant": "Q4_K_M",
+          "params": "7B",
+          "file": "Hy-MT2-7B-Q4_K_M.gguf",
+          "sha256": "9f96256500f3fc1ab4d64336b58f52a949a95ad7516b0c229476eef782f9f77b",
+          "provenance": "upstream"
+        },
+        "pair": "en-de",
+        "testset": {
+          "file": "lab/data/wmt24pp-en-de-docs.jsonl",
+          "sha256": "ca6e4cf0f9f04091e679186e65b516e9e9e5642cd24d87ff79b093d379dd033d",
+          "segments": 185,
+          "limit": null
+        },
+        "config": {
+          "gpu_layers": null,
+          "context": 2048,
+          "max_tokens": 1024,
+          "threads": null,
+          "decoding": "greedy",
+          "pipeline": {
+            "documents": true,
+            "chunking": "sentences",
+            "context_tokens": 256,
+            "placeholders": "double-bracket"
+          }
+        },
+        "load": {
+          "load_ms": 2245.8037000000004,
+          "gpu": "Quadro RTX 4000 with Max-Q Design",
+          "gpu_layers": 32,
+          "layers": 32,
+          "vram_bytes": 4617928704
+        },
+        "totals": {
+          "segments": 185,
+          "errors": 0,
+          "length_stops": 0,
+          "prompt_tokens": 104932,
+          "generated_tokens": 15380,
+          "prompt_tokens_per_second": 12000.210837387067,
+          "tokens_per_second": 5.798342604064871,
+          "first_token_ms_median": null,
+          "first_token_ms_p90": null,
+          "translate_ms": 2661226.285400002,
+          "peak_vram_bytes": null
+        }
+      },
+      "scores": {
+        "testset": "wmt24pp-en-de-docs.jsonl",
+        "testset_sha256": "ca6e4cf0f9f04091e679186e65b516e9e9e5642cd24d87ff79b093d379dd033d",
+        "hypotheses_sha256": "fc822d2328ac888bab4f164cbf30108d1ae108af63893e2a08026d0633697c59",
+        "segments": 185,
+        "missing": 0,
+        "cut_short": 0,
+        "length_ratio": 1.0642,
+        "chrf++": {
+          "score": 53.37,
+          "signature": "nrefs:1|case:mixed|eff:yes|nc:6|nw:2|space:no|version:2.6.0"
+        },
+        "bleu": {
+          "score": 24.09,
+          "signature": "nrefs:1|case:mixed|eff:no|tok:13a|smooth:exp|version:2.6.0"
+        },
+        "comet22": {
+          "model": "Unbabel/wmt22-comet-da",
+          "revision": "2760a223ac957f30acfb18c8aa649b01cf1d75f2",
+          "mean": 0.8321,
+          "ci95": [
+            0.8214,
+            0.8413
+          ]
+        }
+      },
+      "chunks": 448,
+      "flagged": 4
+    },
+    "paragraphs-context": {
+      "run": {
+        "dolm": "0.1.0",
+        "llama_cpp": "b11429",
+        "created_unix": 1798747792,
+        "model": {
+          "id": "hy-mt2-7b-q4_k_m",
+          "family": "hy-mt2",
+          "quant": "Q4_K_M",
+          "params": "7B",
+          "file": "Hy-MT2-7B-Q4_K_M.gguf",
+          "sha256": "9f96256500f3fc1ab4d64336b58f52a949a95ad7516b0c229476eef782f9f77b",
+          "provenance": "upstream"
+        },
+        "pair": "en-de",
+        "testset": {
+          "file": "lab/data/wmt24pp-en-de-docs.jsonl",
+          "sha256": "ca6e4cf0f9f04091e679186e65b516e9e9e5642cd24d87ff79b093d379dd033d",
+          "segments": 185,
+          "limit": null
+        },
+        "config": {
+          "gpu_layers": null,
+          "context": 2048,
+          "max_tokens": 1024,
+          "threads": null,
+          "decoding": "greedy",
+          "pipeline": {
+            "documents": true,
+            "chunking": "tokens:512",
+            "context_tokens": 256,
+            "placeholders": "double-bracket"
+          }
+        },
+        "load": {
+          "load_ms": 2374.2855,
+          "gpu": "Quadro RTX 4000 with Max-Q Design",
+          "gpu_layers": 32,
+          "layers": 32,
+          "vram_bytes": 4617928704
+        },
+        "totals": {
+          "segments": 185,
+          "errors": 0,
+          "length_stops": 0,
+          "prompt_tokens": 43370,
+          "generated_tokens": 15104,
+          "prompt_tokens_per_second": 11695.092410780291,
+          "tokens_per_second": 6.563756192320666,
+          "first_token_ms_median": null,
+          "first_token_ms_p90": null,
+          "translate_ms": 2304829.817699998,
+          "peak_vram_bytes": null
+        }
+      },
+      "scores": {
+        "testset": "wmt24pp-en-de-docs.jsonl",
+        "testset_sha256": "ca6e4cf0f9f04091e679186e65b516e9e9e5642cd24d87ff79b093d379dd033d",
+        "hypotheses_sha256": "b7d81ab915dde5971a96dd7a33c9295426f4d98601a6d79304be65a4197be76b",
+        "segments": 185,
+        "missing": 0,
+        "cut_short": 0,
+        "length_ratio": 1.0459,
+        "chrf++": {
+          "score": 53.78,
+          "signature": "nrefs:1|case:mixed|eff:yes|nc:6|nw:2|space:no|version:2.6.0"
+        },
+        "bleu": {
+          "score": 25.12,
+          "signature": "nrefs:1|case:mixed|eff:no|tok:13a|smooth:exp|version:2.6.0"
+        },
+        "comet22": {
+          "model": "Unbabel/wmt22-comet-da",
+          "revision": "2760a223ac957f30acfb18c8aa649b01cf1d75f2",
+          "mean": 0.8359,
+          "ci95": [
+            0.8251,
+            0.8449
+          ]
+        }
+      },
+      "chunks": 185,
+      "flagged": 4
+    }
+  },
+  "long": {
+    "long-1": {
+      "pages": 20,
+      "chars_per_page": 3000,
+      "documents": 19,
+      "source_sha256": "ebf4cc2e3ce9274e9ca7ab08dd696f04a1bc12df65aa0d4cfffbe209f9196aed",
+      "wall_s": 2888.7,
+      "report": {
+        "engine": "Hy-MT2-7B-Q4_K_M.gguf (hy-mt2, 32/32 layers on GPU)",
+        "source_bytes": 61619,
+        "source_chars": 61413,
+        "output_chars": 73783,
+        "finish": "done",
+        "units": 190,
+        "chunks": 190,
+        "retries": 0,
+        "chunk_limit": 512,
+        "prompt_tokens": 17031,
+        "generated_tokens": 20590,
+        "context_ms": 6270.9482,
+        "prompt_ms": 3511.849999999999,
+        "generate_ms": 2874227.7469999995,
+        "total_ms": 2885563.6498,
+        "tokens_per_second": 7.1636633601811806,
+        "flags": [
+          {
+            "line": 5,
+            "issue": "numbers-differ"
+          },
+          {
+            "line": 9,
+            "issue": "numbers-differ"
+          },
+          {
+            "line": 285,
+            "issue": "numbers-differ"
+          },
+          {
+            "line": 297,
+            "issue": "numbers-differ"
+          },
+          {
+            "line": 339,
+            "issue": "numbers-differ"
+          },
+          {
+            "line": 369,
+            "issue": "numbers-differ"
+          },
+          {
+            "line": 1,
+            "issue": "structure-differs"
+          }
+        ]
+      },
+      "gpu": {
+        "samples": 1406,
+        "busy_samples": 1405,
+        "throttled_samples": 1405,
+        "throttled": true,
+        "max_temp_c": 58.0,
+        "pstates": [
+          "P5"
+        ]
+      }
+    },
+    "long-2": {
+      "pages": 20,
+      "chars_per_page": 3000,
+      "documents": 19,
+      "source_sha256": "ebf4cc2e3ce9274e9ca7ab08dd696f04a1bc12df65aa0d4cfffbe209f9196aed",
+      "wall_s": 903.2,
+      "report": {
+        "engine": "Hy-MT2-7B-Q4_K_M.gguf (hy-mt2, 32/32 layers on GPU)",
+        "source_bytes": 61619,
+        "source_chars": 61413,
+        "output_chars": 73785,
+        "finish": "done",
+        "units": 190,
+        "chunks": 190,
+        "retries": 0,
+        "chunk_limit": 512,
+        "prompt_tokens": 17031,
+        "generated_tokens": 20590,
+        "context_ms": 4883.307099999998,
+        "prompt_ms": 2694.2425000000003,
+        "generate_ms": 889233.9339999999,
+        "total_ms": 898568.3119,
+        "tokens_per_second": 23.154761882940022,
+        "flags": []
+      },
+      "gpu": {
+        "samples": 440,
+        "busy_samples": 437,
+        "throttled_samples": 261,
+        "throttled": true,
+        "max_temp_c": 84.0,
+        "pstates": [
+          "P0",
+          "P5",
+          "P8"
+        ]
+      }
+    }
+  }
+}

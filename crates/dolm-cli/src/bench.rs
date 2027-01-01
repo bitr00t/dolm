@@ -14,6 +14,13 @@
 //! - `run.json`: the model and its hash, the settings, the load cost and
 //!   totals over every segment. Rewritten at the end of each run.
 //!
+//! By default every segment goes to the engine on its own, as one prompt.
+//! `--pipeline` sends each one through the document pipeline instead, with
+//! masking, chunking and the checks, and `--documents` goes further: it joins
+//! the segments of each document (the `document` field) into one text, runs
+//! that through the pipeline, and splits the translation back up by segment.
+//! In both modes the timings of a segment are its share of the engine time.
+//!
 //! Scoring isn't done here. The lab's Python side reads both files.
 
 use std::collections::HashSet;
@@ -27,7 +34,10 @@ use anyhow::{Context, Result, bail};
 use dolm_core::{Lang, LangPair, SecretText};
 use dolm_engine::{CancelToken, Engine, EngineError, Finish, MockEngine, Request};
 use dolm_models::verify::sha256_hex;
+use dolm_segment::{Format, Issue};
 use serde::{Deserialize, Serialize};
+
+use crate::pipeline::{PipelineArgs, issue_name};
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -69,13 +79,27 @@ pub struct Args {
     /// Pass llama.cpp's own log output through.
     #[arg(long)]
     llama_logs: bool,
+    /// Send each segment through the document pipeline.
+    #[arg(long)]
+    pipeline: bool,
+    /// Join the segments of each document and translate the documents
+    /// through the pipeline. Implies `--pipeline`.
+    #[arg(long)]
+    documents: bool,
+    /// Pipeline settings; they only apply with `--pipeline` or
+    /// `--documents`.
+    #[command(flatten)]
+    pipeline_args: PipelineArgs,
 }
 
-/// One line of the test set. Anything besides these two fields is ignored.
+/// One line of the test set. Anything besides these fields is ignored.
 #[derive(Deserialize)]
 struct Segment {
     id: String,
     source: String,
+    /// The document the segment belongs to. Only `--documents` reads it.
+    #[serde(default)]
+    document: Option<String>,
 }
 
 /// One line of `hypotheses.jsonl`.
@@ -98,6 +122,14 @@ struct Hypothesis {
     /// the model loaded.
     #[serde(default)]
     vram_bytes: Option<u64>,
+    /// Pipeline modes only: the chunks the segment's text went out in, the
+    /// ones that needed a second pass, and the names of its flags.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    chunks: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    retries: Option<usize>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    flags: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -139,6 +171,16 @@ struct ConfigRecord {
     max_tokens: u32,
     threads: Option<i32>,
     decoding: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pipeline: Option<PipelineRecord>,
+}
+
+#[derive(Serialize)]
+struct PipelineRecord {
+    documents: bool,
+    chunking: String,
+    context_tokens: u32,
+    placeholders: &'static str,
 }
 
 #[derive(Serialize)]
@@ -198,6 +240,25 @@ pub fn run(manifest: &Path, models_dir: &Path, args: Args) -> Result<ExitCode> {
         HashSet::new()
     };
     let todo: Vec<&Segment> = segments.iter().filter(|s| !done.contains(&s.id)).collect();
+    let pipeline = args.pipeline || args.documents;
+    // The units of work: single segments, or whole documents. A document
+    // with any segment left to do runs again in full, since its context
+    // depends on every segment, but only the missing lines get written.
+    let groups: Vec<Vec<&Segment>> = if args.documents {
+        let mut groups: Vec<Vec<&Segment>> = Vec::new();
+        for segment in &segments {
+            match groups.last_mut() {
+                Some(g) if segment.document.is_some() && g[0].document == segment.document => {
+                    g.push(segment)
+                }
+                _ => groups.push(vec![segment]),
+            }
+        }
+        groups.retain(|g| g.iter().any(|s| !done.contains(&s.id)));
+        groups
+    } else {
+        todo.iter().map(|s| vec![*s]).collect()
+    };
 
     let (mut engine, model, load, vram_baseline) = load_engine(manifest, models_dir, &args)?;
     eprintln!(
@@ -213,21 +274,34 @@ pub fn run(manifest: &Path, models_dir: &Path, args: Args) -> Result<ExitCode> {
         .open(&hyp_path)
         .with_context(|| format!("opening {}", hyp_path.display()))?;
     let started = Instant::now();
-    for (n, segment) in todo.iter().enumerate() {
-        let hyp = translate(engine.as_mut(), pair, segment, &args, vram_baseline)?;
+    for (n, group) in groups.iter().enumerate() {
+        let hyps = if pipeline {
+            translate_group(engine.as_mut(), pair, group, &args.pipeline_args)?
+        } else {
+            vec![translate(
+                engine.as_mut(),
+                pair,
+                group[0],
+                &args,
+                vram_baseline,
+            )?]
+        };
+        let last = hyps.last().expect("a group has segments");
         eprint!(
             "\r[{:>4}/{}] {:>6.1} s elapsed, last: {} tokens, {}   ",
             n + 1,
-            todo.len(),
+            groups.len(),
             started.elapsed().as_secs_f64(),
-            hyp.generated_tokens,
-            hyp.finish,
+            last.generated_tokens,
+            last.finish,
         );
-        let mut line = serde_json::to_string(&hyp)?;
-        line.push('\n');
-        out.write_all(line.as_bytes())
-            .and_then(|()| out.flush())
-            .with_context(|| format!("writing {}", hyp_path.display()))?;
+        for hyp in hyps.iter().filter(|h| !done.contains(&h.id)) {
+            let mut line = serde_json::to_string(hyp)?;
+            line.push('\n');
+            out.write_all(line.as_bytes())
+                .and_then(|()| out.flush())
+                .with_context(|| format!("writing {}", hyp_path.display()))?;
+        }
     }
     if !todo.is_empty() {
         eprintln!();
@@ -261,6 +335,13 @@ pub fn run(manifest: &Path, models_dir: &Path, args: Args) -> Result<ExitCode> {
             max_tokens: args.max_tokens,
             threads: args.threads,
             decoding: "greedy",
+            pipeline: pipeline.then(|| PipelineRecord {
+                documents: args.documents,
+                chunking: args.pipeline_args.chunking_label(),
+                context_tokens: args.pipeline_args.context_tokens,
+                placeholders: dolm_segment::mask::Style::from(args.pipeline_args.placeholders)
+                    .name(),
+            }),
         },
         load,
         totals,
@@ -330,6 +411,7 @@ fn translate(
     let request = Request {
         pair,
         text: &text,
+        context: None,
         max_new_tokens: args.max_tokens,
         cancel: CancelToken::new(),
     };
@@ -362,6 +444,9 @@ fn translate(
                 first_token_ms: None,
                 generate_ms: 0.0,
                 vram_bytes: None,
+                chunks: None,
+                retries: None,
+                flags: Vec::new(),
             });
         }
         Err(e) => return Err(e).with_context(|| format!("segment {}", segment.id)),
@@ -384,7 +469,92 @@ fn translate(
         first_token_ms: s.first_token_ms,
         generate_ms: s.generate_ms,
         vram_bytes,
+        chunks: None,
+        retries: None,
+        flags: Vec::new(),
     })
+}
+
+/// Translate a group of segments as one plain-text document and split the
+/// result back up.
+///
+/// The segments get joined with blank lines, so each one starts a new
+/// paragraph and the pipeline never puts two of them in one chunk. A
+/// segment's translation runs from its first unit's output to its last
+/// one's. A segment with nothing to translate keeps the error a single
+/// segment would get, and one with no words (a bare number) comes back as
+/// it is.
+fn translate_group(
+    engine: &mut dyn Engine,
+    pair: LangPair,
+    group: &[&Segment],
+    args: &PipelineArgs,
+) -> Result<Vec<Hypothesis>> {
+    let mut joined = String::new();
+    let mut ranges = Vec::with_capacity(group.len());
+    for (i, segment) in group.iter().enumerate() {
+        if i > 0 {
+            joined.push_str("\n\n");
+        }
+        let start = joined.len();
+        joined.push_str(&segment.source);
+        ranges.push(start..joined.len());
+    }
+    let source = SecretText::new(joined);
+    let options = args.options(Format::Plain);
+    let doc = dolm_segment::translate(
+        engine,
+        pair,
+        &source,
+        &options,
+        &CancelToken::new(),
+        &mut |_| {},
+    )
+    .with_context(|| format!("segment {}", group[0].id))?;
+    let output = doc.text.expose();
+
+    let mut hyps = Vec::with_capacity(group.len());
+    for (segment, range) in group.iter().zip(ranges) {
+        let inside = |r: &std::ops::Range<usize>| r.start >= range.start && r.end <= range.end;
+        let units: Vec<_> = doc.units.iter().filter(|u| inside(&u.source)).collect();
+        let flags: Vec<&Issue> = doc
+            .flags
+            .iter()
+            .filter(|f| f.range.start < range.end && range.start < f.range.end)
+            .map(|f| &f.issue)
+            .collect();
+        let empty = segment.source.trim().is_empty();
+        let hypothesis = match (units.first(), units.last()) {
+            (Some(first), Some(last)) => output[first.target.start..last.target.end].to_owned(),
+            _ if empty => String::new(),
+            _ => segment.source.clone(),
+        };
+        let cut_off = flags.iter().any(|i| matches!(i, Issue::CutOff));
+        hyps.push(Hypothesis {
+            id: segment.id.clone(),
+            hypothesis,
+            finish: if empty {
+                "error"
+            } else if cut_off {
+                "length"
+            } else {
+                "stop"
+            }
+            .into(),
+            error: empty.then(|| dolm_models::PromptError::Empty.to_string()),
+            prompt_tokens: units.iter().map(|u| u.prompt_tokens as u32).sum(),
+            generated_tokens: units.iter().map(|u| u.generated_tokens as u32).sum(),
+            context_ms: 0.0,
+            prompt_ms: units.iter().map(|u| u.prompt_ms).sum(),
+            first_token_ms: None,
+            generate_ms: units.iter().map(|u| u.generate_ms).sum(),
+            vram_bytes: None,
+            chunks: Some(units.iter().map(|u| u.chunks).sum()),
+            retries: Some(units.iter().map(|u| u.retries).sum()),
+            flags: flags.iter().map(|i| issue_name(i).to_owned()).collect(),
+        });
+    }
+    Ok(hyps)
 }
 
 fn totals(hyps: &[Hypothesis]) -> Totals {
@@ -536,6 +706,9 @@ mod tests {
             first_token_ms: first,
             generate_ms,
             vram_bytes: None,
+            chunks: None,
+            retries: None,
+            flags: Vec::new(),
         }
     }
 

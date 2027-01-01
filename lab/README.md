@@ -21,7 +21,9 @@ uv run pytest
 | `score.py`           | Scores one `dolm bench` run: chrF++, BLEU, and optionally COMET.             |
 | `grid.py`            | Runs the whole candidate grid, scores it, and writes the results table.      |
 | `grid.toml`          | The candidate grid: which models, at which GPU layer counts.                 |
-| `testsets/`          | The test set manifest and the in-house sets.                                 |
+| `phase2.py`          | The Phase 2 experiments: placeholders, chunking and context, a long document. |
+| `phase2.toml`        | What `phase2.py` runs, and with which model.                                 |
+| `testsets/`          | The test set manifest, the in-house sets and the protection sets.            |
 | `convert/`           | How to build the model files from the official weights.                      |
 | `tests/`             | Tests for the scripts above. CI runs them.                                   |
 
@@ -89,3 +91,42 @@ Windows only lets administrators create those otherwise. `huggingface_hub`
 checks for that, but it downloads with several threads, and one of them can
 try a symlink before the check is done. The download then fails with
 `WinError 1314`.
+
+## Long texts
+
+Phase 2 adds three test sets and one script:
+
+| Set                  | Direction | Segments | Source                                                        |
+| -------------------- | --------- | -------: | ------------------------------------------------------------- |
+| `wmt24pp-en-de-docs` | en→de     |      185 | 15 whole WMT24++ documents: 6 news, 6 social, 3 literary      |
+| `protect-en-de`      | en→de     |       24 | Written for dolm: URLs, e-mails, IBANs, code, control tokens  |
+| `protect-de-en`      | de→en     |       24 | The same kinds of strings, written in German                  |
+
+The protection sets list, for each segment, the strings that must come back
+verbatim (`keep`). The IBANs in them have valid check digits and belong to
+nobody. `dolm-segment`'s tests check that every listed string sits inside a
+protected span.
+
+```powershell
+cd lab
+uv run testsets.py fetch --pin wmt24pp-en-de-docs  # once, to pin the documents
+uv run phase2.py protect                           # placeholder styles
+uv run phase2.py docs                              # chunking and context
+uv run phase2.py long [--name long-2]              # one 20-page document
+uv run --group comet phase2.py score --comet
+uv run phase2.py table                             # results/phase2.md, phase2.json
+```
+
+`protect` runs each placeholder style through `dolm bench --pipeline`, plus
+`none`, which sends the segments to the model as they are. `docs` translates
+the document set five ways: one segment at a time as in Phase 1, and through
+the pipeline by sentence and by paragraph, each with and without the
+preceding text as context. `long` builds a Markdown document of about 20
+pages from WMT24++ news and literary documents into `data/long-en.md`,
+translates it with `dolm translate`, and records the wall time and the GPU's
+clock state the same way `grid.py speed` does. It waits for the GPU to cool
+down and then to sit idle in P8 for a minute, because the reference laptop's
+GPU stays at its throttled clock after a long load until it has idled. It
+still runs long enough to throttle, and that's part of what it measures.
+`--name` writes a second run next to the first, and the table lists every
+run whose name starts with `long`.

@@ -5,6 +5,7 @@ members = [
     "crates/dolm-core",
     "crates/dolm-engine",
     "crates/dolm-models",
+    "crates/dolm-segment",
 ]
 
 [workspace.package]
@@ -18,3 +19,4 @@ repository = "https://github.com/bitr00t/dolm"
 dolm-core = { path = "crates/dolm-core" }
 dolm-engine = { path = "crates/dolm-engine", default-features = false }
 dolm-models = { path = "crates/dolm-models" }
+dolm-segment = { path = "crates/dolm-segment" }

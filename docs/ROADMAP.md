@@ -200,6 +200,9 @@ and about 2K for TranslateGemma, which stays supported.
   before translation and come back afterwards. When a translation drops or duplicates
   a placeholder, the pipeline notices, retries the segment once without
   masking, and flags it.
+  (Numbers and dates got checked after translation instead of masked, since a
+  correct translation has to localise them; `DESIGN_DECISIONS.md` explains
+  the switch.)
 - Strings that spell one of the model's control tokens (`<end_of_turn>`,
   `<|extra_0|>`) get masked the same way. In Phase 0 TranslateGemma stopped
   right after such a string and silently dropped the rest of the input. A

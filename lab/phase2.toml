@@ -1,0 +1,52 @@
+# The Phase 2 experiments: what `phase2.py` runs. All of them use the default
+# model from Phase 1. Results land in runs/_phase2/.
+
+model = "hy-mt2-7b-q4_k_m"
+# Prompt and answer together, per job. The pipeline sizes its chunks to fit.
+context = 2048
+# The long document waits for the GPU to cool to this before it starts, and
+# then for it to sit idle this long. The reference laptop's GPU stays stuck
+# at a low clock after a long load, however cool it gets, until it has idled.
+cool_below_c = 60
+settle_s = 60
+
+# Placeholder styles on the protection sets. `none` is the Phase 1 path: no
+# pipeline, no masking, the segment straight to the model.
+[protect]
+testsets = ["protect-en-de", "protect-de-en"]
+styles = ["none", "double-bracket", "white-bracket", "brace", "tag"]
+
+# Chunking and context on whole documents. `segments` is the Phase 1 path
+# again, one segment at a time and nothing around it, as the baseline. The
+# others join each document's segments and run it through the pipeline.
+[docs]
+testset = "wmt24pp-en-de-docs"
+
+[[docs.run]]
+name = "segments"
+args = []
+
+[[docs.run]]
+name = "sentences"
+args = ["--documents", "--sentences"]
+
+[[docs.run]]
+name = "paragraphs"
+args = ["--documents", "--chunk-tokens", "512"]
+
+[[docs.run]]
+name = "sentences-context"
+args = ["--documents", "--sentences", "--context-tokens", "256"]
+
+[[docs.run]]
+name = "paragraphs-context"
+args = ["--documents", "--chunk-tokens", "512", "--context-tokens", "256"]
+
+# One long document end to end through `dolm translate`: news and literary
+# documents from WMT24++ in file order, until there are `pages` pages of
+# `chars_per_page` characters, as Markdown with a heading per document.
+[long]
+pages = 20
+chars_per_page = 3000
+pair = "en-de"
+args = ["--chunk-tokens", "512"]

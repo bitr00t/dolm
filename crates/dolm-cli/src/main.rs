@@ -8,6 +8,7 @@ mod bench;
 #[cfg(feature = "llama")]
 mod load;
 mod models;
+mod pipeline;
 mod translate;
 
 use std::path::PathBuf;
