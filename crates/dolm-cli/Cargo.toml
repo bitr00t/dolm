@@ -30,5 +30,6 @@ serde_json = "1.0.157"
 
 [dev-dependencies]
 assert_cmd = "2.2.2"
+dolm-leakcheck = { path = "../dolm-leakcheck" }
 predicates = "3.1.4"
 tempfile = "3.27.0"
