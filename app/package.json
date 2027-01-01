@@ -13,7 +13,8 @@
     "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
     "test": "vitest run",
     "tauri": "tauri",
-    "e2e": "wdio run ./wdio.conf.ts"
+    "e2e": "wdio run ./wdio.conf.ts",
+    "leak": "node e2e/leak.mjs"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "7.4.0",
