@@ -341,6 +341,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "dolm-app"
+version = "0.1.0"
+dependencies = [
+ "dolm-core",
+ "dolm-engine",
+ "dolm-models",
+ "dolm-segment",
+ "serde",
+ "tempfile",
+]
+
+[[package]]
 name = "dolm-cli"
 version = "0.1.0"
 dependencies = [

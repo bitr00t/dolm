@@ -1,0 +1,29 @@
+[package]
+name = "dolm-app"
+description = "The dolm desktop app: a Tauri window around the engine."
+version.workspace = true
+edition.workspace = true
+# Tauri 2.13 and its webview crates need 1.92. The libraries keep 1.88.
+rust-version = "1.92"
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+name = "dolm_app"
+path = "src/lib.rs"
+
+[features]
+default = ["llama"]
+llama = ["dolm-engine/llama"]
+cuda = ["llama", "dolm-engine/cuda"]
+
+[dependencies]
+dolm-core.workspace = true
+dolm-engine.workspace = true
+dolm-models.workspace = true
+dolm-segment.workspace = true
+serde = { version = "1.0.230", features = ["derive"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"
