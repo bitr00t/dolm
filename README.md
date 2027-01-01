@@ -14,7 +14,7 @@ runs a language model on your own machine and nowhere else.
 | ----- | -------------------------------------------------------------------------- | ----------- |
 | 0     | Workspace, verified model loading, prompt formats, llama.cpp in-process, CLI | done        |
 | 1     | Evaluation lab and the model decision                                      | done        |
-| 2     | Long texts: segmentation, placeholders, token budget                       | in progress |
+| 2     | Long texts: segmentation, placeholders, token budget                       | done        |
 | 3     | The desktop app (Tauri 2, Svelte 5)                                        |             |
 | 4     | Confidentiality as a tested property                                       |             |
 | 5     | Terminology and consistency                                                |             |
@@ -127,7 +127,14 @@ works. Markup, code blocks and blank lines never reach the model. After each
 chunk it checks that every placeholder came back, that the numbers match and
 that nothing got much shorter, and it warns about anything that didn't.
 `--sentences`, `--chunk-tokens` and `--context-tokens` change how it chunks;
-`dolm translate --help` lists them.
+`dolm translate --help` lists them. The defaults, whole paragraphs up to 512
+tokens and no context, came out of the Phase 2 lab, and
+[`docs/CHECKPOINT.md`](docs/CHECKPOINT.md) has its numbers.
+A 20-page Markdown document took 15 minutes on the reference laptop.
+
+In Markdown output, a line the model starts with something that reads as a
+list or a heading, such as "14. Januar", gets a backslash (`14\.`) so the
+paragraph stays a paragraph. Rendered Markdown doesn't show it.
 
 `--model mock` swaps in a fake engine that needs no model file, which is handy
 for trying the command line out.

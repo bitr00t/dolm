@@ -291,3 +291,172 @@ token takes 400 to 700 ms instead of about 100.
 - Mask spelled control tokens before translation, as planned. Hy-MT2 cut none
   of the segments that spell them short in this phase, but the masking is about
   not trusting any model to get them right.
+
+## Phase 2: Long texts
+
+### Built
+
+**`dolm-segment`**, a new crate, turns a document into pieces that cover it
+byte for byte: text for the model and text to keep. Plain text splits at
+blank lines. Markdown goes through `pulldown-cmark`, and only the inline text
+of paragraphs, headings, list items and table cells reaches the model;
+markup, code blocks and HTML blocks stay behind. Inside a unit, sentences get
+packed into chunks that fit the model's window, measured with its own
+tokenizer. URLs, e-mail addresses, IBANs with a valid checksum, code spans,
+link targets and strings that spell a model's control tokens become
+placeholders while the model works. After each unit the pipeline checks that
+every placeholder came back, that the numbers match, that nothing got much
+shorter and that the Markdown structure held, and turns whatever failed into
+a flag.
+
+**The engine** counts tokens, knows its window and can take context. Hy-MT2
+gets the preceding source text through the background prompt from its model
+card; TranslateGemma's format has no slot for it, so it gets none.
+
+**`dolm translate`** runs every input through the pipeline, reads `.md` files
+as Markdown, prints flags with line numbers and never the text, and writes
+them to a JSON report with `--report`. `dolm bench --pipeline` does the same
+per segment, and `--documents` joins each document's segments first.
+
+**`lab/`** has two protection sets of 24 segments each way, written for dolm,
+a document set of 15 whole WMT24++ documents (185 paragraphs), and
+`phase2.py`, which measures placeholder styles, chunking and context, and one
+20-page document end to end.
+
+### Measured
+
+Reference machine as before, the ThinkPad P15 Gen 1, with Hy-MT2 7B Q4_K_M in
+a 2048-token window and greedy decoding.
+
+Placeholder styles on the protection sets. "Kept" counts the listed strings
+that came back verbatim; `none` sends the segments as they are, as in
+Phase 1. No style needed a second pass.
+
+| Style | Kept en-de | COMET en-de | Kept de-en | COMET de-en |
+| --- | ---: | --- | ---: | --- |
+| none | 32/32 | 0.915 [0.901, 0.928] | 32/33 | 0.909 [0.897, 0.920] |
+| `[[1]]` | 32/32 | 0.905 [0.888, 0.921] | 33/33 | 0.906 [0.893, 0.919] |
+| `⟦1⟧` | 32/32 | 0.903 [0.885, 0.920] | 33/33 | 0.908 [0.894, 0.921] |
+| `{1}` | 32/32 | 0.905 [0.887, 0.921] | 33/33 | 0.906 [0.893, 0.918] |
+| `<x1/>` | 32/32 | 0.905 [0.887, 0.922] | 33/33 | 0.909 [0.895, 0.921] |
+
+Chunking and context on the document set, into German. `segments` is the
+Phase 1 path, one segment at a time with nothing around it. The context runs
+send 256 tokens of the preceding source. "Flagged" counts segments with a
+flag under the checks of the first run; the numbers in brackets are under
+the current checks, recounted from the same translations.
+
+| Run | Chunks | COMET | chrF++ | Prompt tokens | Flagged |
+| --- | ---: | --- | ---: | ---: | ---: |
+| segments | | 0.833 [0.822, 0.843] | 54.2 | 13,850 | 0 |
+| sentences | 448 | 0.827 [0.816, 0.837] | 53.7 | 19,815 | 3 (1) |
+| paragraphs | 185 | 0.833 [0.822, 0.843] | 54.2 | 13,816 | 3 (1) |
+| sentences with context | 448 | 0.832 [0.821, 0.841] | 53.4 | 104,932 | 4 (2) |
+| paragraphs with context | 185 | 0.836 [0.825, 0.845] | 53.8 | 43,370 | 4 (2) |
+
+The long document: 20 pages of 3000 characters, 61,413 in all, from 19
+WMT24++ news and literary documents, as Markdown with a heading per document.
+Both runs generated 20,590 tokens from 17,031 prompt tokens, and the second
+run's output is two characters longer: the two backslashes from commit 15.
+
+| Run | Units | Chunks | Second passes | Flags | Wall time | tok/s | GPU |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| long-1 | 190 | 190 | 0 | 7 | 2889 s | 7.2 | throttled the whole run, up to 58 °C |
+| long-2 | 190 | 190 | 0 | 0 | 903 s | 23.2 | P0 at the start, throttled for 60% of the run, up to 84 °C |
+
+`long-1` ran straight after the document runs, with the code as of
+commit 13. `long-2` ran with the fixes from commits 14 to 16,
+after the GPU had idled. The speed columns of the document runs aren't
+comparable with each other or with Phase 1: all of them ran on a throttled
+GPU.
+
+### Decision
+
+**Paragraphs up to 512 tokens, placeholders as `[[1]]`, no context.** Those
+were the provisional settings, and the lab gave no reason to change them.
+By paragraph the pipeline matches Phase 1's quality on whole documents and
+beats one sentence per chunk by 0.006 COMET, inside the tolerance of 0.01
+the roadmap asked for. The four placeholder styles can't be told apart. The
+unmasked run scores a little higher but changed an e-mail address. Context
+buys at most 0.003 COMET at three times the prompt tokens. The full reasoning
+is in `DESIGN_DECISIONS.md`.
+
+### Findings
+
+**The flags were mostly the check's fault.** Of seven flags on the first long
+run, six were numbers translated correctly: "Jan. 13" as "13. Januar",
+"10:26 PM" as "22:26", "1981-87" as "1981 bis 1987". The check now accepts
+those three rewrites, and the same translations raise no flag at all. On the
+document set, what's left is "0500" as "05:00", "24/7" as "rund um die Uhr"
+and one "2009" the model dropped the second time it came up.
+
+**The seventh flag was a real bug.** "JANUARY 14th, 10:26 PM, 2543." came back
+as "14. JANUAR, 22:26, 2543.", and a paragraph that starts like that is an
+ordered list in Markdown. The pipeline now escapes block markers that the
+model puts at the start of a line. The structure check caught it, which is
+what it's there for.
+
+**Without placeholders the model changed an address.** It turned
+`kaution@example.at` into `caution@example.at`, translating the address like
+an ordinary word. Masking cost 0.010 COMET into German on the same set,
+inside the intervals, mostly in the words next to a placeholder.
+
+**Context makes the output longer.** With 256 tokens of context the length
+ratio against the references rose from 1.028 to 1.046 by paragraph and to
+1.064 by sentence, and chrF++ dropped while COMET rose by less than the
+noise.
+
+**A cool GPU isn't a reset GPU.** The first long run started at 58 °C and
+stayed in P5 from the first sample to the last, because the document runs
+before it had latched the GPU at its low clock and nothing let it idle. The
+lab now waits for a minute in P8 before the long run. The second run started
+in P0 and still dropped to P5 once the GPU reached 84 °C, as in Phase 1.
+Twenty pages took 15 minutes that way, and 48 minutes fully throttled. The
+totals fit about 47 tokens per second before the drop and 7 after it, so on a
+GPU that doesn't throttle the same document would take about 7 minutes.
+
+**No paragraph needed splitting.** Every unit in both lab documents fit in one
+chunk, so the packing of sentences inside a paragraph has only run in the
+tests.
+
+### Verified
+
+- 120 Rust tests pass with the tiny model present: `dolm-core` 6,
+  `dolm-models` 23, `dolm-engine` 21, `dolm-segment` 50, `dolm-cli` 20. The
+  lab has 33 tests. CI runs both.
+- Property tests show that splitting and reassembly return the source byte
+  for byte, in plain text and Markdown, with masking, chunking and line
+  prefixes; that an echoing engine gives the source back through the whole
+  pipeline; and that a translation of the text keeps the parsed Markdown
+  structure, escaping included.
+- Every string listed in the protection sets sits inside a protected span.
+- Every commit of the phase builds, passes `cargo fmt --check`, passes clippy
+  with warnings denied on both feature sets and passes its tests on its own.
+- The document set rebuilds to its pinned hash, and the recounted flags in
+  the tables come from running the current checks over the translations
+  from the reference machine.
+
+### Deliberately not done
+
+- **No masking of numbers and dates.** They get checked instead, because a
+  correct translation changes how they're written.
+- **No rule for "0500" against "05:00".** Military time is rare enough to
+  leave to the flag.
+- **No document set into English.** WMT24++ only goes out of English, and
+  the protection sets cover the other direction for placeholders only.
+- **No TranslateGemma in the Phase 2 lab.** The pipeline sizes its chunks
+  to whatever window the engine reports, and the unit tests cover small
+  windows, but the measurements are Hy-MT2 only.
+- **No speed comparison between the chunking runs.** They all ran throttled.
+
+### Notes for Phase 3
+
+- A 20-page document takes 15 minutes on the reference laptop with the GPU
+  throttling partway through, and up to 48 when it throttles from the start.
+  The app needs progress per unit, the way the pipeline already reports it,
+  and it should say when the GPU is at its low clock.
+- Flags carry the unit's position in the source. The app can show them next
+  to the paragraphs they're about, and most of them will be right.
+- Markdown output can contain backslashes like `14\.` at the start of a line.
+  A view that shows Markdown as plain text will show them; one that renders it
+  won't.
