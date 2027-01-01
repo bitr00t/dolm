@@ -42,6 +42,21 @@ fn the_page_can_only_talk_to_the_app() {
 }
 
 #[test]
+fn webview2_gets_its_own_network_features_switched_off() {
+    let conf = json("tauri.conf.json");
+    // Windows only. The first three are what wry passes when nothing is set
+    // (the mini menu, the PDF menu, SmartScreen). The two OneAuth features
+    // make WebView2 call substrate.office.com at start when the Windows
+    // user has a Microsoft account. It takes both: with either one still
+    // on, the call happens. --no-proxy-server stops the WPAD lookup.
+    assert_eq!(
+        conf["app"]["windows"][0]["additionalBrowserArgs"],
+        "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,msOneAuthWAM,\
+         msForceOneAuthWAM --no-proxy-server"
+    );
+}
+
+#[test]
 fn the_window_starts_out_of_screenshots() {
     let conf = json("tauri.conf.json");
     let windows = conf["app"]["windows"].as_array().unwrap();
