@@ -72,22 +72,9 @@ impl PipelineArgs {
     }
 }
 
-/// A short name for an issue, for records and warnings.
-pub fn issue_name(issue: &Issue) -> &'static str {
-    match issue {
-        Issue::PlaceholderLost(_) => "placeholder-lost",
-        Issue::PlaceholderDuplicated(_) => "placeholder-duplicated",
-        Issue::NumbersDiffer { .. } => "numbers-differ",
-        Issue::TooShort => "too-short",
-        Issue::StructureDiffers => "structure-differs",
-        Issue::CutOff => "cut-off",
-    }
-}
-
 /// A warning line for a flag. It names the place by line number and never
 /// quotes the text.
 pub fn describe(flag: &Flag, source: &str) -> String {
-    let line = 1 + source[..flag.range.start].matches('\n').count();
     let what = match &flag.issue {
         Issue::PlaceholderLost(n) => format!("{n} protected span(s) went missing"),
         Issue::PlaceholderDuplicated(n) => format!("{n} protected span(s) came out twice"),
@@ -98,9 +85,9 @@ pub fn describe(flag: &Flag, source: &str) -> String {
         Issue::StructureDiffers => "the Markdown structure changed".into(),
         Issue::CutOff => "hit the token limit, probably cut off".into(),
     };
-    if flag.range.start == 0 && flag.range.end == source.len() {
+    if flag.whole_document(source) {
         format!("the whole document: {what}")
     } else {
-        format!("line {line}: {what}")
+        format!("line {}: {what}", flag.line(source))
     }
 }

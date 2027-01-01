@@ -37,7 +37,7 @@ use dolm_models::verify::sha256_hex;
 use dolm_segment::{Format, Issue};
 use serde::{Deserialize, Serialize};
 
-use crate::pipeline::{PipelineArgs, issue_name};
+use crate::pipeline::PipelineArgs;
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -551,7 +551,7 @@ fn translate_group(
             vram_bytes: None,
             chunks: Some(units.iter().map(|u| u.chunks).sum()),
             retries: Some(units.iter().map(|u| u.retries).sum()),
-            flags: flags.iter().map(|i| issue_name(i).to_owned()).collect(),
+            flags: flags.iter().map(|i| i.name().to_owned()).collect(),
         });
     }
     Ok(hyps)

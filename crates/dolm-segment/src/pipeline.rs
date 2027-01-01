@@ -87,6 +87,32 @@ pub enum Issue {
     CutOff,
 }
 
+impl Issue {
+    /// A short name for records and for the app: `numbers-differ` and so on.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::PlaceholderLost(_) => "placeholder-lost",
+            Self::PlaceholderDuplicated(_) => "placeholder-duplicated",
+            Self::NumbersDiffer { .. } => "numbers-differ",
+            Self::TooShort => "too-short",
+            Self::StructureDiffers => "structure-differs",
+            Self::CutOff => "cut-off",
+        }
+    }
+}
+
+impl Flag {
+    /// The line in `source` where the flagged unit starts, counting from 1.
+    pub fn line(&self, source: &str) -> usize {
+        1 + source[..self.range.start].matches('\n').count()
+    }
+
+    /// Whether the flag is about the whole document rather than one unit.
+    pub fn whole_document(&self, source: &str) -> bool {
+        self.range.start == 0 && self.range.end == source.len()
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Totals {
     pub units: usize,

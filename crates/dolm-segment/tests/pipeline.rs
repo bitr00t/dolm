@@ -221,6 +221,24 @@ fn checks_turn_into_flags() {
 }
 
 #[test]
+fn flags_know_their_line_and_name() {
+    let mut engine = Scripted::new(|text, _| {
+        let answer = if text.starts_with("Zweiter") {
+            "Second."
+        } else {
+            text
+        };
+        (answer.to_owned(), Finish::Stop)
+    });
+    let source = "Erster Absatz.\n\nZweiter Absatz mit 42 Zeichen, die fehlen werden.\n";
+    let doc = run(&mut engine, source, &Options::default());
+    let flag = &doc.flags[0];
+    assert_eq!(flag.issue.name(), "numbers-differ");
+    assert_eq!(flag.line(source), 3);
+    assert!(!flag.whole_document(source));
+}
+
+#[test]
 fn markdown_structure_changes_are_flagged() {
     // A model that drops emphasis markers.
     let mut engine = Scripted::new(|text, _| (text.replace('*', ""), Finish::Stop));
