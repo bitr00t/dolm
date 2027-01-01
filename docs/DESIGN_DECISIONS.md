@@ -795,6 +795,16 @@ The latency spec is the same machinery with a real model and a long
 document. It measures in the page, from a key event's timestamp to the next
 frame, because that's the part the app can make slow.
 
+### The worker thread is enough
+
+The latency measurement asked whether a job on another thread still slows
+the window down. It doesn't. During the 20-page document every key reached
+the screen within 6.2 ms, with the 95th percentile at 4.6 ms against 4.5
+at rest. So there's no second process for the engine, no lowered thread
+priority and no batching of the events that carry text. If a slower
+machine or a bigger model changes that, the spec in `app/e2e` measures it
+again.
+
 ### What the webview keeps is Phase 4's question
 
 WebView2 and WebKitGTK keep a profile of their own: caches, local storage,
