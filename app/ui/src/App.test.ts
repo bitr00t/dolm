@@ -103,6 +103,47 @@ describe('App', () => {
     expect(screen.getByText(/the numbers differ/)).toBeInTheDocument();
   });
 
+  it('copies through the app where it can, and says when the clipboard clears', async () => {
+    const { api, user } = await start();
+    await user.type(screen.getByLabelText('Source text'), 'Hello');
+    await user.click(screen.getByRole('button', { name: 'Translate' }));
+    api.emit({ kind: 'text', text: 'Hallo' });
+    api.done();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Translate' })).toBeEnabled());
+    await navigator.clipboard.writeText('before');
+    await user.click(screen.getByRole('button', { name: 'Copy' }));
+    expect(api.copyText).toHaveBeenCalledWith('Hallo');
+    expect(await screen.findByText('Translation copied. The clipboard clears in 30 s.')).toBeInTheDocument();
+    expect(await navigator.clipboard.readText()).toBe('before');
+  });
+
+  it('falls back to the webview where the app cannot copy privately', async () => {
+    const { api, user } = await start();
+    api.private_ = false;
+    await user.type(screen.getByLabelText('Source text'), 'Hello');
+    await user.click(screen.getByRole('button', { name: 'Translate' }));
+    api.emit({ kind: 'text', text: 'Hallo' });
+    api.done();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Translate' })).toBeEnabled());
+    await user.click(screen.getByRole('button', { name: 'Copy' }));
+    expect(await screen.findByText('Translation copied.')).toBeInTheDocument();
+    expect(await navigator.clipboard.readText()).toBe('Hallo');
+  });
+
+  it('saves the privacy settings', async () => {
+    const { api, user } = await start();
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.clear(screen.getByLabelText('Clear a copied translation after (seconds)'));
+    await user.type(screen.getByLabelText('Clear a copied translation after (seconds)'), '0');
+    await user.click(screen.getByLabelText('Let screenshots and screen sharing see the window'));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(api.saveSettings).toHaveBeenCalledWith({
+      ...SETTINGS,
+      'clipboard-clear-seconds': 0,
+      'screen-capture': true,
+    });
+  });
+
   it('switches the model only on an explicit Load', async () => {
     const { api, user } = await start();
     await user.selectOptions(screen.getByLabelText('Model'), 'hy-mt2-7b-q6_k');

@@ -196,6 +196,26 @@ fn save_settings_checks_before_it_writes() {
 }
 
 #[test]
+fn the_window_starts_private() {
+    let app = app();
+    let settings = call(&app, "startup", json!({})).unwrap()["settings"].clone();
+    assert_eq!(settings["screen-capture"], false);
+    assert_eq!(settings["clipboard-clear-seconds"], 30);
+}
+
+// On Windows this would replace what's on the real clipboard; the unit
+// test in clipboard.rs covers it there, when asked for.
+#[cfg(not(windows))]
+#[test]
+fn copy_text_leaves_it_to_the_webview_here() {
+    let app = app();
+    assert_eq!(
+        call(&app, "copy_text", json!({ "text": "Kündigung" })).unwrap(),
+        false
+    );
+}
+
+#[test]
 fn open_file_refuses_other_file_types() {
     let app = app();
     let dir = tempfile::tempdir().unwrap();

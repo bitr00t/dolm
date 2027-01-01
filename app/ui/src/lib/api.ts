@@ -63,6 +63,8 @@ export interface Settings {
   to: Lang;
   detect: boolean;
   theme: Theme;
+  'clipboard-clear-seconds': number;
+  'screen-capture': boolean;
 }
 
 export interface Startup {
@@ -103,6 +105,8 @@ export interface Api {
   saveSettings(settings: Settings): Promise<Startup>;
   importModel(id: string, onProgress: (fraction: number) => void): Promise<ModelRow[]>;
   openFile(path: string): Promise<OpenedFile>;
+  /// True when the app copied it privately; false when the UI has to.
+  copyText(text: string): Promise<boolean>;
   onModelChanged(handler: (status: Status) => void): Promise<UnlistenFn>;
   onFileDropped(handler: (paths: string[]) => void): Promise<UnlistenFn>;
 }
@@ -126,6 +130,7 @@ export const tauriApi: Api = {
     return invoke('import_model', { id, onProgress: channel });
   },
   openFile: (path) => invoke('open_file', { path }),
+  copyText: (text) => invoke('copy_text', { text }),
   onModelChanged: (handler) => listen<Status>('model-changed', (e) => handler(e.payload)),
   onFileDropped: async (handler) => {
     // Imported here so the tests, which never drop files, don't need the

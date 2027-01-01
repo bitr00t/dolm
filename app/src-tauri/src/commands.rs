@@ -2,10 +2,12 @@
 //! [`AppState`]; the work and the tests are there.
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use dolm_core::{Lang, LangPair};
-use tauri::State;
 use tauri::ipc::Channel;
+use tauri::{Runtime, State, WebviewWindow};
+use zeroize::Zeroize;
 
 use crate::catalog::{ModelRow, ModelStatus};
 use crate::settings::Settings;
@@ -75,8 +77,24 @@ pub fn detect_language(text: String) -> Option<&'static str> {
 }
 
 #[tauri::command]
-pub fn save_settings(state: State<'_, AppState>, settings: Settings) -> Result<Startup, String> {
-    state.save_settings(settings)
+pub fn save_settings<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: State<'_, AppState>,
+    settings: Settings,
+) -> Result<Startup, String> {
+    let startup = state.save_settings(settings)?;
+    crate::protect(&window, &startup.settings);
+    Ok(startup)
+}
+
+/// Copy a translation to the clipboard, where this platform lets the app do
+/// it privately. `false` means the UI has to copy it itself.
+#[tauri::command]
+pub fn copy_text(state: State<'_, AppState>, mut text: String) -> Result<bool, String> {
+    let clear_after = Duration::from_secs(state.settings().clipboard_clear_seconds.into());
+    let copied = crate::clipboard::copy(&text, clear_after);
+    text.zeroize();
+    copied
 }
 
 /// Hash a model file and stamp it. `on_progress` gets the fraction done.

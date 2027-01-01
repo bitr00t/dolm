@@ -30,6 +30,12 @@ pub struct Settings {
     /// language.
     pub detect: bool,
     pub theme: Theme,
+    /// Seconds until a copied translation is cleared from the clipboard
+    /// again, if it's still there. Zero keeps it. Windows only.
+    pub clipboard_clear_seconds: u32,
+    /// Let screenshots and screen sharing see the window. Off by default,
+    /// so the text stays out of them.
+    pub screen_capture: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,6 +59,8 @@ impl Default for Settings {
             to: Lang::De,
             detect: true,
             theme: Theme::System,
+            clipboard_clear_seconds: 30,
+            screen_capture: false,
         }
     }
 }
@@ -92,6 +100,9 @@ impl Settings {
         }
         if !(512..=32768).contains(&self.context_tokens) {
             return Err("the context size has to be between 512 and 32768 tokens".into());
+        }
+        if self.clipboard_clear_seconds > 3600 {
+            return Err("the clipboard delay can be an hour at most".into());
         }
         Ok(())
     }
@@ -161,12 +172,14 @@ mod tests {
         assert_eq!(
             keys,
             [
+                "clipboard-clear-seconds",
                 "context-tokens",
                 "detect",
                 "from",
                 "gpu-layers",
                 "model",
                 "models-dir",
+                "screen-capture",
                 "theme",
                 "to"
             ]
@@ -187,6 +200,11 @@ mod tests {
             ..Settings::default()
         };
         assert!(tiny.validate().is_err());
+        let forever = Settings {
+            clipboard_clear_seconds: 86_400,
+            ..Settings::default()
+        };
+        assert!(forever.validate().is_err());
         assert!(Settings::default().validate().is_ok());
     }
 }

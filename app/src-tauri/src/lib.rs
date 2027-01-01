@@ -14,6 +14,7 @@
 //!   doesn't touch the real one.
 
 pub mod catalog;
+pub mod clipboard;
 pub mod commands;
 pub mod detect;
 #[cfg(feature = "leak-drill")]
@@ -26,6 +27,7 @@ use std::path::PathBuf;
 
 use tauri::{Emitter, Manager};
 
+use crate::settings::Settings;
 use crate::state::{AppState, Paths};
 
 /// Emitted once the start model has loaded or failed, with the new status.
@@ -36,6 +38,9 @@ pub fn run() {
         .setup(|app| {
             let paths = paths(app.path())?;
             let state = AppState::new(paths);
+            if let Some(window) = app.get_webview_window("main") {
+                protect(&window, &state.settings());
+            }
             let start = state.start_model();
             app.manage(state);
             if let Some(id) = start {
@@ -48,8 +53,22 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(handlers())
-        .run(tauri::generate_context!())
-        .expect("the dolm window failed to start");
+        .build(tauri::generate_context!())
+        .expect("the dolm window failed to start")
+        .run(|_, event| {
+            if let tauri::RunEvent::Exit = event {
+                clipboard::clear_pending();
+            }
+        });
+}
+
+/// Keep the window out of screenshots and screen sharing, unless the
+/// settings allow it. Windows and macOS honour this; Linux has no such
+/// thing, and there it does nothing.
+pub(crate) fn protect<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>, settings: &Settings) {
+    if let Err(e) = window.set_content_protected(!settings.screen_capture) {
+        eprintln!("dolm: couldn't set the window's capture protection: {e}");
+    }
 }
 
 /// The commands the window may call. The IPC tests use the same list.
@@ -64,6 +83,7 @@ pub fn handlers<R: tauri::Runtime>()
         commands::cancel,
         commands::detect_language,
         commands::save_settings,
+        commands::copy_text,
         commands::import_model,
         commands::open_file,
     ]

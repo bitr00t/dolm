@@ -53,8 +53,11 @@
       case 'copy':
         if (t.target === '') return;
         try {
-          await copyText(t.target);
-          notice = 'Translation copied.';
+          const clears = settings?.['clipboard-clear-seconds'] ?? 0;
+          notice =
+            (await copyText(api, t.target)) && clears > 0
+              ? `Translation copied. The clipboard clears in ${clears} s.`
+              : 'Translation copied.';
         } catch (e) {
           notice = String(e);
         }
