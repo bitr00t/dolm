@@ -120,7 +120,7 @@ mod imp {
             .chain(Some(0))
             .flat_map(u16::to_le_bytes)
             .collect();
-        let sequence = {
+        {
             let _open = Open::new()?;
             // SAFETY: the clipboard is open.
             unsafe { EmptyClipboard() };
@@ -130,9 +130,11 @@ mod imp {
                 .and_then(|()| put(format("CanUploadToCloudClipboard"), &0u32.to_le_bytes()));
             wide.zeroize();
             result?;
-            // SAFETY: no preconditions.
-            unsafe { GetClipboardSequenceNumber() }
-        };
+        }
+        // Closing the clipboard counts as a change too, so the number that
+        // stands for our copy is the one after the close, not before.
+        // SAFETY: no preconditions.
+        let sequence = unsafe { GetClipboardSequenceNumber() };
         if !clear_after.is_zero() {
             PENDING.store(sequence, Ordering::SeqCst);
             std::thread::spawn(move || {
