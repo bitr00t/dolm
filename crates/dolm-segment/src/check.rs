@@ -14,6 +14,11 @@ use dolm_core::Lang;
 /// numeric date counts as its parts, and month names count as their number,
 /// so "14.03.2027" matches "March 14, 2027". Where a group of digits doesn't
 /// read as a number in its language, its parts count one by one.
+///
+/// Two rewrites that translators make all the time don't count as changes:
+/// an English afternoon hour next to "p.m." that comes back on the 24-hour
+/// clock, and a year cut to two digits in a range ("1981-87") that comes
+/// back whole.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct NumberDiff {
     pub missing: usize,
@@ -32,7 +37,8 @@ pub fn numbers(source: &str, source_lang: Lang, target: &str, target_lang: Lang)
     want.sort();
     got.sort();
     let (mut i, mut j) = (0, 0);
-    let mut diff = NumberDiff::default();
+    let mut missing = Vec::new();
+    let mut added = Vec::new();
     while i < want.len() && j < got.len() {
         match want[i].cmp(&got[j]) {
             std::cmp::Ordering::Equal => {
@@ -40,18 +46,68 @@ pub fn numbers(source: &str, source_lang: Lang, target: &str, target_lang: Lang)
                 j += 1;
             }
             std::cmp::Ordering::Less => {
-                diff.missing += 1;
+                missing.push(&want[i]);
                 i += 1;
             }
             std::cmp::Ordering::Greater => {
-                diff.added += 1;
+                added.push(&got[j]);
                 j += 1;
             }
         }
     }
-    diff.missing += want.len() - i;
-    diff.added += got.len() - j;
-    diff
+    missing.extend(&want[i..]);
+    added.extend(&got[j..]);
+
+    let english = match (source_lang, target_lang) {
+        (Lang::En, _) => source,
+        (_, Lang::En) => target,
+        _ => "",
+    };
+    let clock = has_pm(english);
+    missing.retain(|m| {
+        let pair = added
+            .iter()
+            .position(|a| same_year(m, a) || (clock && same_hour(m, a)));
+        if let Some(k) = pair {
+            added.swap_remove(k);
+        }
+        pair.is_none()
+    });
+    NumberDiff {
+        missing: missing.len(),
+        added: added.len(),
+    }
+}
+
+/// Whether `text` has an afternoon time in it: "p.m." or "PM" as a word.
+fn has_pm(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    lower.contains("p.m.")
+        || lower
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|word| word == "pm")
+}
+
+/// "6" and "18": the same hour on the 12-hour and the 24-hour clock.
+fn same_hour(a: &str, b: &str) -> bool {
+    match (a.parse::<u32>(), b.parse::<u32>()) {
+        (Ok(a), Ok(b)) => (1..=12).contains(&a.min(b)) && a.max(b) == a.min(b) + 12,
+        _ => false,
+    }
+}
+
+/// "87" and "1987": a year with and without its century.
+fn same_year(a: &str, b: &str) -> bool {
+    let (short, long) = if a.len() < b.len() { (a, b) } else { (b, a) };
+    let short = format!("{short:0>2}");
+    short.len() == 2
+        && long.len() == 4
+        && (long.starts_with("19") || long.starts_with("20"))
+        && long.ends_with(&short)
+        && long
+            .bytes()
+            .chain(short.bytes())
+            .all(|b| b.is_ascii_digit())
 }
 
 /// Every number in `text` as a canonical string: no thousands separators, a
@@ -86,10 +142,17 @@ fn values(text: &str, lang: Lang) -> Vec<String> {
         push_number(&text[start..end], lang, &mut out);
         k = end_k + 1;
     }
-    for word in text.split(|c: char| !c.is_alphabetic()) {
-        if let Some(month) = month_number(word) {
+    let mut rest = text;
+    while let Some(start) = rest.find(char::is_alphabetic) {
+        rest = &rest[start..];
+        let end = rest
+            .find(|c: char| !c.is_alphabetic())
+            .unwrap_or(rest.len());
+        let (word, after) = rest.split_at(end);
+        if let Some(month) = month_number(word, after.starts_with('.')) {
             out.push(month.to_string());
         }
+        rest = after;
     }
     out
 }
@@ -158,10 +221,12 @@ fn canonical_integer(digits: &str) -> String {
     }
 }
 
-/// Full month names in German and English. Abbreviations and "May" in
-/// sentence position are too ambiguous ("Mai" isn't, "may" is), so English
-/// "May" only counts with a capital letter, and short forms don't count.
-fn month_number(word: &str) -> Option<u32> {
+/// Month names in German and English, in title case or capitals.
+///
+/// English "may" is a verb as often as a month, so only "May" and "MAY"
+/// count. Short forms such as "Jan." and "Okt." count when a full stop
+/// follows them, which is how both languages write them in dates.
+fn month_number(word: &str, full_stop: bool) -> Option<u32> {
     const MONTHS: [(&str, &str); 12] = [
         ("Januar", "January"),
         ("Februar", "February"),
@@ -176,10 +241,37 @@ fn month_number(word: &str) -> Option<u32> {
         ("November", "November"),
         ("Dezember", "December"),
     ];
-    MONTHS
+    const SHORT: [(&str, u32); 15] = [
+        ("Jan", 1),
+        ("Feb", 2),
+        ("Mar", 3),
+        ("Mär", 3),
+        ("Apr", 4),
+        ("Jun", 6),
+        ("Jul", 7),
+        ("Aug", 8),
+        ("Sep", 9),
+        ("Sept", 9),
+        ("Oct", 10),
+        ("Okt", 10),
+        ("Nov", 11),
+        ("Dec", 12),
+        ("Dez", 12),
+    ];
+    let matches = |name: &str| word == name || word == name.to_uppercase();
+    if let Some(i) = MONTHS
         .iter()
-        .position(|&(de, en)| word == de || word == en || (de == "Januar" && word == "Jänner"))
-        .map(|i| i as u32 + 1)
+        .position(|&(de, en)| matches(de) || matches(en) || (de == "Januar" && matches("Jänner")))
+    {
+        return Some(i as u32 + 1);
+    }
+    if full_stop {
+        return SHORT
+            .iter()
+            .find(|&&(short, _)| matches(short))
+            .map(|&(_, n)| n);
+    }
+    None
 }
 
 /// Whether `target` is suspiciously short for `source`.
@@ -268,6 +360,61 @@ mod tests {
             (0, 0)
         );
         assert_eq!(diff("2027-03-14", Lang::En, "14.03.2027", Lang::De), (0, 0));
+    }
+
+    #[test]
+    fn short_and_capitalised_months_count() {
+        assert_eq!(
+            diff("opens Jan. 13", Lang::En, "öffnet am 13. Januar", Lang::De),
+            (0, 0)
+        );
+        assert_eq!(
+            diff("JANUARY 14th", Lang::En, "14. JANUAR", Lang::De),
+            (0, 0)
+        );
+        assert_eq!(
+            diff("am 3. Okt. 2026", Lang::De, "on 3 October 2026", Lang::En),
+            (0, 0)
+        );
+        // Without the full stop, "Jan" is a name.
+        assert_eq!(diff("Jan was 3", Lang::En, "Jan war 3", Lang::De), (0, 0));
+        assert_eq!(
+            diff("you may pay 3", Lang::En, "du darfst 3 zahlen", Lang::De),
+            (0, 0)
+        );
+    }
+
+    #[test]
+    fn afternoon_hours_match_the_24_hour_clock() {
+        assert_eq!(
+            diff("at 10:26 PM", Lang::En, "um 22:26 Uhr", Lang::De),
+            (0, 0)
+        );
+        assert_eq!(
+            diff("from 6-8 p.m.", Lang::En, "von 18 bis 20 Uhr", Lang::De),
+            (0, 0)
+        );
+        assert_eq!(
+            diff("um 18:30 Uhr", Lang::De, "at 6:30 p.m.", Lang::En),
+            (0, 0)
+        );
+        // Without "p.m." the same numbers are a change.
+        assert_eq!(
+            diff("for 6 days", Lang::En, "18 Tage lang", Lang::De),
+            (1, 1)
+        );
+    }
+
+    #[test]
+    fn short_years_in_a_range_match_whole_ones() {
+        assert_eq!(
+            diff("from 1981-87", Lang::En, "von 1981 bis 1987", Lang::De),
+            (0, 0)
+        );
+        assert_eq!(
+            diff("from 1981-87", Lang::En, "von 1981 bis 1988", Lang::De),
+            (1, 1)
+        );
     }
 
     #[test]
