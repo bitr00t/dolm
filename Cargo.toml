@@ -5,6 +5,7 @@ members = [
     "crates/dolm-cli",
     "crates/dolm-core",
     "crates/dolm-engine",
+    "crates/dolm-leakcheck",
     "crates/dolm-models",
     "crates/dolm-segment",
 ]

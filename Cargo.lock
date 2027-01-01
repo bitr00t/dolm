@@ -848,6 +848,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "dolm-leakcheck"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "memchr",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "dolm-models"
 version = "0.1.0"
 dependencies = [
