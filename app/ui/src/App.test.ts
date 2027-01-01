@@ -1,0 +1,154 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import App from './App.svelte';
+import { FakeApi, LOADED, SETTINGS } from './test/fake-api';
+
+async function start() {
+  const api = new FakeApi();
+  const user = userEvent.setup();
+  render(App, { props: { api } });
+  await screen.findByText('hy-mt2 7B · Q4_K_M');
+  return { api, user };
+}
+
+describe('App', () => {
+  it('shows the loaded model with its GPU layers and memory', async () => {
+    await start();
+    expect(screen.getByText('32/32 layers on Quadro RTX 4000')).toBeInTheDocument();
+    expect(screen.getByText('4.60 GiB VRAM')).toBeInTheDocument();
+  });
+
+  it('translates, streams the text in and shows the speed afterwards', async () => {
+    const { api, user } = await start();
+    await user.type(screen.getByLabelText('Source text'), 'Hello');
+    await user.click(screen.getByRole('button', { name: 'Translate' }));
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+    api.emit({ kind: 'text', text: 'Hallo' });
+    await waitFor(() => expect(screen.getByLabelText('Translation')).toHaveValue('Hallo'));
+    api.status_ = {
+      ...api.status_,
+      lastJob: { units: 1, chunks: 1, retries: 0, promptTokens: 9, generatedTokens: 3, tokensPerSecond: 48.2, totalMs: 900 },
+    };
+    api.done();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Translate' })).toBeEnabled());
+    expect(await screen.findByTestId('last-job')).toHaveTextContent('48.2 tok/s');
+  });
+
+  it('cancels with the button and with Escape', async () => {
+    const { api, user } = await start();
+    await user.type(screen.getByLabelText('Source text'), 'Hello');
+    await user.click(screen.getByRole('button', { name: 'Translate' }));
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(api.cancel).toHaveBeenCalledWith(1);
+    await fireEvent.keyDown(window, { key: 'Escape' });
+    expect(api.cancel).toHaveBeenCalledTimes(2);
+    api.done(true);
+    expect(await screen.findByTestId('cancelled')).toBeInTheDocument();
+  });
+
+  it('translates on Ctrl+Enter', async () => {
+    const { api, user } = await start();
+    await user.type(screen.getByLabelText('Source text'), 'Hello');
+    await fireEvent.keyDown(window, { key: 'Enter', ctrlKey: true });
+    expect(api.translate).toHaveBeenCalledTimes(1);
+  });
+
+  it('swaps the direction with one click', async () => {
+    const { user } = await start();
+    expect(screen.getByTestId('target-lang')).toHaveTextContent('German');
+    await user.click(screen.getByRole('button', { name: 'Swap languages' }));
+    expect(screen.getByTestId('target-lang')).toHaveTextContent('English');
+    expect(screen.getByLabelText('Source language')).toHaveValue('de');
+  });
+
+  it('switches the direction when the source turns out to be German', async () => {
+    const { api, user } = await start();
+    api.detected = 'de';
+    await user.type(screen.getByLabelText('Source text'), 'Der Mieter kann kündigen.');
+    expect(await screen.findByTestId('detected', {}, { timeout: 2000 })).toHaveTextContent('German');
+    expect(screen.getByTestId('target-lang')).toHaveTextContent('English');
+  });
+
+  it('clears both panes', async () => {
+    const { api, user } = await start();
+    await user.type(screen.getByLabelText('Source text'), 'Hello');
+    await user.click(screen.getByRole('button', { name: 'Translate' }));
+    api.emit({ kind: 'text', text: 'Hallo' });
+    api.done();
+    await user.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(screen.getByLabelText('Source text')).toHaveValue('');
+    expect(screen.getByLabelText('Translation')).toHaveValue('');
+  });
+
+  it('opens a dropped Markdown file as the source', async () => {
+    const { api } = await start();
+    await waitFor(() => expect(api.dropHandler).not.toBeNull());
+    api.dropHandler!(['/docs/vertrag.md']);
+    await waitFor(() => expect(screen.getByLabelText('Source text')).toHaveValue('text of /docs/vertrag.md'));
+    expect(screen.getByLabelText('Markdown')).toBeChecked();
+  });
+
+  it('lists the flags under the translation', async () => {
+    const { api, user } = await start();
+    await user.type(screen.getByLabelText('Source text'), 'It costs 30 euros.');
+    await user.click(screen.getByRole('button', { name: 'Translate' }));
+    api.emit({
+      kind: 'done',
+      cancelled: false,
+      stats: { units: 1, chunks: 1, retries: 0, promptTokens: 9, generatedTokens: 3, tokensPerSecond: 40, totalMs: 500 },
+      flags: [{ start: 0, end: 18, line: 1, issue: 'numbers-differ', wholeDocument: false }],
+    });
+    expect(await screen.findByText('Worth a second look')).toBeInTheDocument();
+    expect(screen.getByText(/the numbers differ/)).toBeInTheDocument();
+  });
+
+  it('switches the model only on an explicit Load', async () => {
+    const { api, user } = await start();
+    await user.selectOptions(screen.getByLabelText('Model'), 'hy-mt2-7b-q6_k');
+    expect(api.loadModel).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Load' }));
+    expect(api.loadModel).toHaveBeenCalledWith('hy-mt2-7b-q6_k');
+  });
+
+  it('saves settings and applies the theme', async () => {
+    const { api, user } = await start();
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.selectOptions(screen.getByLabelText('Theme'), 'dark');
+    await user.clear(screen.getByLabelText('GPU layers'));
+    await user.type(screen.getByLabelText('GPU layers'), '28');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(api.saveSettings).toHaveBeenCalledWith({ ...SETTINGS, theme: 'dark', 'gpu-layers': 28 });
+    expect(document.documentElement.dataset.theme).toBe('dark');
+  });
+
+  it('refuses GPU layers that are not a number', async () => {
+    const { api, user } = await start();
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.type(screen.getByLabelText('GPU layers'), 'many');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(api.saveSettings).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent('whole number');
+  });
+
+  it('checks a model file that has not been imported', async () => {
+    const { api, user } = await start();
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.click(screen.getByRole('button', { name: 'Check file' }));
+    expect(api.importModel).toHaveBeenCalledWith('translategemma-4b-q8_0', expect.any(Function));
+  });
+
+  it('keeps a model event that arrives while startup is still on its way', async () => {
+    const api = new FakeApi();
+    api.status_ = { ...api.status_, model: null, loading: 'hy-mt2-7b-q4_k_m' };
+    const slow = api.startup.getMockImplementation()!;
+    api.startup.mockImplementationOnce(async () => {
+      const answer = await slow();
+      api.modelHandler!(LOADED);
+      return answer;
+    });
+    render(App, { props: { api } });
+    expect(await screen.findByText('hy-mt2 7B · Q4_K_M')).toBeInTheDocument();
+  });
+});
+

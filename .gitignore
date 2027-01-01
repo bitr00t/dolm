@@ -7,3 +7,8 @@ __pycache__/
 /lab/data
 /lab/runs
 .pytest_cache/
+/app/node_modules
+/app/ui/node_modules
+/app/dist
+/app/src-tauri/gen
+/app/e2e/results

@@ -1,0 +1,114 @@
+:root {
+  --bg: #fbfbfa;
+  --text: #1d2327;
+  --muted: #5c6770;
+  --border: #c9d0d5;
+  --field: #ffffff;
+  --accent: #1c3f59;
+  --accent-text: #ffffff;
+  --warn-bg: #fff8e6;
+  --warn-border: #e0c36a;
+  --error: #a4262c;
+  color-scheme: light;
+  font-family: system-ui, 'Segoe UI', sans-serif;
+  font-size: 15px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --bg: #17191b;
+    --text: #e4e7ea;
+    --muted: #98a2ab;
+    --border: #3a4147;
+    --field: #202427;
+    --accent: #7ac4ba;
+    --accent-text: #10181c;
+    --warn-bg: #2d2817;
+    --warn-border: #7d6a2a;
+    --error: #f1707a;
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme='dark'] {
+  --bg: #17191b;
+  --text: #e4e7ea;
+  --muted: #98a2ab;
+  --border: #3a4147;
+  --field: #202427;
+  --accent: #7ac4ba;
+  --accent-text: #10181c;
+  --warn-bg: #2d2817;
+  --warn-border: #7d6a2a;
+  --error: #f1707a;
+  color-scheme: dark;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+
+textarea,
+input,
+select,
+button {
+  font: inherit;
+  color: var(--text);
+  background: var(--field);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+textarea {
+  padding: 0.6rem;
+  line-height: 1.45;
+}
+
+textarea[readonly] {
+  background: var(--bg);
+}
+
+button {
+  padding: 0.3rem 0.8rem;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+button.primary {
+  background: var(--accent);
+  color: var(--accent-text);
+  border-color: var(--accent);
+}
+
+button.icon {
+  padding: 0.3rem 0.55rem;
+}
+
+.hint {
+  color: var(--muted);
+  font-size: 0.85rem;
+  margin: 0;
+}
+
+.error {
+  color: var(--error);
+  margin: 0;
+}
+
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.offscreen {
+  position: fixed;
+  left: -10000px;
+  top: 0;
+}
