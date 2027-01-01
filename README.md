@@ -4,9 +4,10 @@ A desktop translator for confidential text, German to English and back, that
 runs a language model on your own machine and nowhere else.
 
 > **This is a learning project.** Nobody has audited it, and it can't protect
-> text from a machine that's already compromised. Don't rely on it for anything
-> that matters until the confidentiality checks of Phase 4 exist, and read
-> [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md) even then.
+> text from a machine that's already compromised. Its confidentiality checks
+> show that the obvious ways out are closed, not that the text is safe.
+> [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md) says where they stop; read it
+> before you rely on dolm for anything.
 
 ## Status
 
@@ -16,7 +17,7 @@ runs a language model on your own machine and nowhere else.
 | 1     | Evaluation lab and the model decision                                      | done        |
 | 2     | Long texts: segmentation, placeholders, token budget                       | done        |
 | 3     | The desktop app (Tauri 2, Svelte 5)                                        | done        |
-| 4     | Confidentiality as a tested property                                       |             |
+| 4     | Confidentiality as a tested property                                       | in progress |
 | 5     | Terminology and consistency                                                |             |
 | 6     | Documents and the encrypted history                                        |             |
 | 7     | Packaging and the writeup                                                  |             |
@@ -177,12 +178,19 @@ or the app crate won't compile.
 
 The app keeps a small `settings.toml` in its config directory
 (`%APPDATA%\io.github.bitr00t.dolm` on Windows). It holds the model, the
-models directory, GPU layers, the context size, the default direction and
-the theme, and never any text. Models live in `models` in the app's data
+models directory, GPU layers, the context size, the default direction, the
+theme and the two privacy settings below, and never any text. Models live in `models` in the app's data
 directory unless the settings dialog names another one, such as the
 `models` folder the CLI uses. The dialog can also check a model file the
 way `dolm models import` does. The app switches models only when you press
 Load, and it never keeps two in memory.
+
+On Windows, Copy keeps the translation out of the clipboard history (Win+V)
+and the cloud clipboard, and clears the clipboard again after 30 seconds if
+the translation is still on it. The window also stays out of screenshots
+and screen sharing. The settings dialog changes the delay and can allow
+capture, for a screenshot of the app. On Linux and macOS the copy is an
+ordinary one.
 
 | Keys | Does |
 | --- | --- |
@@ -193,8 +201,30 @@ Load, and it never keeps two in memory.
 | Ctrl+Shift+Backspace | clear both panes |
 
 `npm test` runs the UI's component tests and `npm run check` the type check.
-[`app/e2e/README.md`](app/e2e/README.md) explains the end-to-end tests and
-the latency measurement.
+[`app/e2e/README.md`](app/e2e/README.md) explains the end-to-end tests, the
+latency measurement and the leak suite.
+
+## What's checked
+
+Each promise in the [threat model](docs/THREAT_MODEL.md) has a test, and
+each run-time check has a drill: a build that leaks on purpose, which the
+check has to catch.
+
+- `cargo deny check bans sources` keeps HTTP, TLS, socket and DNS crates out
+  of the dependency tree, and Clippy keeps `std::net` and
+  `std::process::Command` out of dolm's own code.
+- A compile-fail suite shows that user text can't be formatted, serialized
+  or borrowed as `&str` into a log line.
+- The leak suites translate a text with a random marker in it, then look for
+  the marker in every file that changed under home and temp, in the
+  process's output, and in its sockets during the job. CI runs them on the
+  mock engine, once more without any network, and once per drill.
+- Freed text buffers get checked for leftovers, in debug and release builds.
+
+```powershell
+cargo test -p dolm-cli --no-default-features --test leak
+cargo test -p dolm-cli --no-default-features --features leak-drill --test leak
+```
 
 ## Licence
 

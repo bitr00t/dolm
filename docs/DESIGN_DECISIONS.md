@@ -811,3 +811,156 @@ WebView2 and WebKitGTK keep a profile of their own: caches, local storage,
 crash dumps. dolm doesn't use local storage, but that's not the same as
 knowing nothing lands there. Phase 4's leak tests look at those
 directories after a session, and that's where the answer belongs.
+
+## Phase 4
+
+### New dependencies
+
+- `zeroize` (1.9) in `dolm-core` and `dolm-app`, without default features.
+  It overwrites memory in a way the optimizer isn't allowed to remove.
+- `windows-sys` (0.61) in `dolm-app`, on Windows only, for the clipboard.
+- A new crate, `dolm-leakcheck`, that only the tests use. It brings `clap`
+  and `anyhow` (both already in the tree through the CLI), `memchr` for the
+  search, `serde_json` for its output, and `windows-sys` on Windows for the
+  socket tables and the process list.
+- Dev only: `trybuild` for the compile-fail suite, and `tracing` and
+  `serde_json` in `dolm-core`, so the suite can show that they refuse a
+  `SecretText`.
+- `cargo-deny` (0.22.3) is a tool CI installs, not a dependency.
+
+### The bans cover the app too
+
+The roadmap exempted the app from the dependency bans and asked for its
+exceptions to be listed. dolm does it the other way round: the bans apply to
+every crate, and `deny.toml` names each crate that may still bring a banned
+one, with the reason. Today that's `tokio` through Tauri and `dbus` through
+`tao` on Linux. A new path to either of them fails the check, even through
+Tauri. So does `tokio` with its `net` feature, from anywhere.
+
+The check runs for the three desktop targets only. Tauri's mobile targets
+pull in `reqwest`, and dolm doesn't build for them.
+
+### Clippy covers the standard library
+
+cargo-deny sees crates, and `std::net` isn't one. `clippy.toml` forbids the
+socket types and `std::process::Command`. Starting another program is a way
+out too: `curl` would be happy to send the text anywhere. The tests that
+start dolm's binaries allow the lint at the top of the file, so each
+exception is one line that's easy to find.
+
+### llama.cpp's downloader stays out of the binary
+
+`llama-cpp-2` turns on the `common` feature of `llama-cpp-sys-2` without a
+way to turn it off, so every build compiles llama.cpp's `common` library.
+Among other things it holds the code behind llama.cpp's `-hf` option, which
+downloads models over HTTP. dolm uses nothing from it, and a static library
+only adds the object files something refers to, so none of that code ends
+up in `dolm` or `dolm-app`. A test in each reads the binary and looks for
+strings from the downloader, so a change that pulls it in fails. Patching
+the crate to skip `common` would have been tidier and a lot more to keep up.
+
+### No override for an unverified model
+
+The roadmap allowed loading a model outside the manifest with an explicit,
+logged override. dolm has no override. An override is a switch someone
+flips once and forgets, and the log line that records it is one more place
+to look. Adding a model to `models.toml` takes a few lines and writes the
+hash down, which is the point of the manifest.
+
+### One checker, two harnesses
+
+The checks live in a small program, `dolm-leakcheck`, with a `scan` and a
+`sockets` command and JSON output. The CLI's leak test links it as a
+library, the app's suite in Node calls it as a program. Both use the same
+code to decide what counts as a leak, and that code has its own unit tests.
+Writing the checks twice, once in Rust and once in JavaScript, would have
+meant two sets of bugs.
+
+### Scan everything that changed, not a list of places
+
+The first idea was a list of directories: app data, config, the WebView2
+profile, temp. It would have been wrong as soon as a webview update moved
+something. The scan looks at every file under home and temp whose
+modification time is after the start of the run. It doesn't need to know
+where anything lives. It's slower on a busy machine, but the marker is random,
+so every hit is a real one.
+
+The marker is plain letters, so the model copies it into the translation
+unchanged. One search then covers the source and the translation, and the
+suite fails if the marker didn't make it through, instead of passing
+without having looked. The scan looks for UTF-16LE as well as UTF-8, because
+Windows and WebKit store strings that way. The drill that writes to
+`localStorage` showed it: WebKitGTK had the marker in UTF-16, and a UTF-8
+search would have missed it.
+
+### Drills need a feature and a variable
+
+A drill build leaks on purpose, so it mustn't be possible to ship one by
+accident. The leaking code only exists with the `leak-drill` cargo feature,
+and even then it does nothing unless `DOLM_LEAK_DRILL` names a drill. A test
+in each crate reads the normal binary and fails if the name of the variable
+is in it.
+
+### Sampling, and strace where it's cheap
+
+Listing sockets every 20 ms can miss a short one. On Linux, strace sees
+every `socket` call, so the CLI's test uses it when it's installed and CI
+installs it. For the app it buys less: with WebDriver attached, WebKit opens IPv4
+sockets on loopback for the automation, so the trace would need the same
+exception as the sampling, with less to go on, since a `socket` call has
+no port yet. Windows would need ETW and an administrator. The sampling and the
+network-free runs have to cover that.
+
+### No network in CI, a firewall rule at home
+
+CI runs the leak suites in a network namespace with nothing but loopback.
+That's stricter than a firewall rule and needs only `sudo`, which the
+runners have. On Windows a namespace doesn't exist, so the reference laptop
+uses an outbound block rule for the two executables, as the roadmap said.
+
+### WebDriver gets one exception
+
+With WebDriver attached, WebKit listens on a loopback port for the
+automation and connects to it. The socket check allows exactly that: a
+loopback listener and loopback connections to its port. Everything else
+fails, and the first check of each run, before WebDriver exists, allows
+nothing.
+
+### SecretText grows by hand
+
+`String` reallocates when it grows and frees the old buffer without clearing
+it. `SecretText::push_str` moves the text to a buffer at least twice the
+size itself and zeroes the old one. That's the only method that grows it.
+`into_exposed` hands the buffer over without zeroing, which its name is
+meant to say.
+
+### The clipboard on Windows belongs to the app
+
+In Phase 3 the webview copied, through `navigator.clipboard`. A webview
+can't mark the copy as private, so on Windows the app copies through the
+Win32 clipboard now, about 150 lines on `windows-sys`, and sets the formats
+that keep the copy out of the history and the cloud clipboard. The delay
+before it clears is a setting (30 seconds by default, 0 keeps the copy),
+and the clear only happens if the clipboard's sequence number is still the
+one from the copy. Emptying the clipboard after the user copied something
+else would lose their data, which is worse than leaving a translation
+there.
+
+On Linux and macOS the webview still copies, without a clear. Neither has a
+standard way to keep a copy out of a clipboard manager, and clearing after
+a delay on X11 or Wayland means owning the selection until then. It can come back if someone
+needs it.
+
+### Content protection is on by default
+
+Screen sharing in a meeting is the easiest way for a confidential text to
+reach someone it shouldn't. The window is created protected, so even the
+first frame stays out of a capture, and a setting allows capture for bug
+reports. On Linux the setting does nothing.
+
+### What the webview keeps, answered
+
+On Linux the leak suite found nothing from dolm in WebKitGTK's profile after
+a run, and the `localStorage` drill showed that it would have seen text
+there. The Windows run on the reference laptop answers the same for
+WebView2, and [`CHECKPOINT.md`](CHECKPOINT.md) has it.
