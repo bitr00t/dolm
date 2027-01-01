@@ -74,3 +74,7 @@ each key it takes the time from the event's timestamp to the next frame
 after the handler ran. A 50 ms timer measures how late the page's event
 loop runs. Both come out as median, 95th percentile and maximum. The time
 between WebDriver and the event isn't in there, because it's not the app's.
+
+The run on the reference laptop for Phase 3 is in
+[`lab/results/phase3-latency.json`](../../lab/results/phase3-latency.json),
+and [`docs/CHECKPOINT.md`](../../docs/CHECKPOINT.md) explains it.
