@@ -2,7 +2,7 @@
 
     uv run phase2.py protect                        # placeholder styles
     uv run phase2.py docs                           # chunking and context
-    uv run phase2.py long                           # a 20-page document, GPU watched
+    uv run phase2.py long [--name NAME]             # a 20-page document, GPU watched
     uv run --group comet phase2.py score --comet    # chrF++, BLEU, COMET-22
     uv run phase2.py table                          # results/phase2.md and phase2.json
 
@@ -20,6 +20,8 @@ and without the text before it as context, on whole WMT24++ documents.
 
 `long` is the end-to-end check: one Markdown document of about 20 pages,
 translated in one go, with the wall time and the GPU's clock state recorded.
+It waits for an idle, cool GPU first. `--name` keeps a second run next to the
+first one, and the table lists every run whose name starts with `long`.
 
 The test sets must be in data/ first: `uv run testsets.py fetch`.
 """
@@ -119,10 +121,13 @@ def long_rows(config: dict) -> list[dict]:
     return [r for r in rows if r["domain"] in ("news", "literary")]
 
 
-def cmd_long(config: dict, dolm: Path) -> int:
-    out = OUT / "long"
+def cmd_long(config: dict, dolm: Path, name: str = "long") -> int:
+    if not name.startswith("long"):
+        print(f"long: the name has to start with 'long', so the table finds it: {name}")
+        return 2
+    out = OUT / name
     if (out / "result.json").exists():
-        print("long: done already")
+        print(f"{name}: done already")
         return 0
     out.mkdir(parents=True, exist_ok=True)
     long = config["long"]
@@ -155,7 +160,7 @@ def cmd_long(config: dict, dolm: Path) -> int:
         "--stats",
         *long["args"],
     ]
-    cool_down(config["cool_below_c"])
+    cool_down(config["cool_below_c"], settle=config["settle_s"])
     print("+ dolm", " ".join(cmd[cmd.index("translate") :]), flush=True)
     started = time.monotonic()
     with GpuWatch() as watch, (out / "translation.md").open("w", encoding="utf-8") as f:
@@ -174,7 +179,7 @@ def cmd_long(config: dict, dolm: Path) -> int:
     (out / "result.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     gpu = result["gpu"]
     state = "throttled" if gpu["throttled"] else "ok"
-    print(f"long: {wall:.0f} s, {report['tokens_per_second'] or 0:.1f} tok/s, GPU {state}")
+    print(f"{name}: {wall:.0f} s, {report['tokens_per_second'] or 0:.1f} tok/s, GPU {state}")
     return 0
 
 
@@ -273,8 +278,11 @@ def collect(config: dict) -> dict:
         entry["chunks"] = sum(h.get("chunks") or 0 for h in hyps) or None
         entry["flagged"] = sum(bool(h.get("flags")) for h in hyps)
         docs[r["name"]] = entry
-    result = OUT / "long" / "result.json"
-    long = json.loads(result.read_text(encoding="utf-8")) if result.exists() else None
+    long = {
+        d.name: json.loads((d / "result.json").read_text(encoding="utf-8"))
+        for d in sorted(OUT.glob("long*"))
+        if (d / "result.json").exists()
+    }
     return {"protect": protect, "docs": docs, "long": long}
 
 
@@ -332,21 +340,33 @@ def render(data: dict, config: dict) -> str:
         ]
         lines.append("| " + " | ".join(row) + " |")
 
-    long = data["long"]
-    if long:
-        r, gpu = long["report"], long["gpu"]
-        hottest = "" if gpu["max_temp_c"] is None else f", up to {gpu['max_temp_c']:.0f} C"
-        state = ("throttled" if gpu["throttled"] else "ok") + hottest
+    if data["long"]:
+        first = next(iter(data["long"].values()))
         lines += [
             "",
             "## The long document",
             "",
-            f"{long['pages']} pages of {long['chars_per_page']} characters "
-            f"({r['source_chars']} in all, {long['documents']} documents): "
-            f"{r['units']} units in {r['chunks']} chunks, {r['retries']} second passes, "
-            f"{len(r['flags'])} flags. {long['wall_s']:.0f} s wall time, "
-            f"{fmt(r['tokens_per_second'])} tok/s while generating, GPU {state}.",
+            f"{first['pages']} pages of {first['chars_per_page']} characters "
+            f"({first['report']['source_chars']} in all, {first['documents']} documents).",
+            "",
+            "| Run | Units | Chunks | Second passes | Flags | Wall time | tok/s | GPU |",
+            "|---|---|---|---|---|---|---|---|",
         ]
+        for name, long in data["long"].items():
+            r, gpu = long["report"], long["gpu"]
+            hottest = "" if gpu["max_temp_c"] is None else f", up to {gpu['max_temp_c']:.0f} C"
+            state = ("throttled" if gpu["throttled"] else "ok") + hottest
+            row = [
+                name,
+                str(r["units"]),
+                str(r["chunks"]),
+                str(r["retries"]),
+                str(len(r["flags"])),
+                f"{long['wall_s']:.0f} s",
+                fmt(r["tokens_per_second"]),
+                state,
+            ]
+            lines.append("| " + " | ".join(row) + " |")
     return "\n".join(lines) + "\n"
 
 
@@ -389,7 +409,8 @@ def main() -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("protect", help="placeholder styles on the protection sets")
     sub.add_parser("docs", help="chunking and context on whole documents")
-    sub.add_parser("long", help="one long document end to end")
+    p = sub.add_parser("long", help="one long document end to end")
+    p.add_argument("--name", default="long", help="run directory under runs/_phase2/")
     p = sub.add_parser("score", help="score every finished bench run")
     p.add_argument("--comet", action="store_true")
     p.add_argument("--force", action="store_true", help="rescore everything")
@@ -403,7 +424,7 @@ def main() -> int:
     if args.command == "docs":
         return cmd_docs(config, dolm)
     if args.command == "long":
-        return cmd_long(config, dolm)
+        return cmd_long(config, dolm, args.name)
     if args.command == "score":
         return cmd_score(config, args.comet, args.force)
     return cmd_table(config)

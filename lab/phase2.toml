@@ -4,8 +4,11 @@
 model = "hy-mt2-7b-q4_k_m"
 # Prompt and answer together, per job. The pipeline sizes its chunks to fit.
 context = 2048
-# The long document waits for the GPU to cool to this before it starts.
+# The long document waits for the GPU to cool to this before it starts, and
+# then for it to sit idle this long. The reference laptop's GPU stays stuck
+# at a low clock after a long load, however cool it gets, until it has idled.
 cool_below_c = 60
+settle_s = 60
 
 # Placeholder styles on the protection sets. `none` is the Phase 1 path: no
 # pipeline, no masking, the segment straight to the model.

@@ -136,20 +136,35 @@ def gpu_sample() -> dict | None:
     return parse_gpu_line(lines[0]) if lines else None
 
 
-def cool_down(below: float, timeout: float = 900, poll: float = 10) -> None:
-    """Wait until the GPU is at `below` degrees C or cooler."""
+def cool_down(below: float, timeout: float = 900, poll: float = 10, settle: float = 0) -> None:
+    """Wait until the GPU is at `below` degrees C or cooler.
+
+    With `settle`, also wait until it has sat idle in P8 for that many
+    seconds. A laptop GPU that throttled under a long load can stay at its
+    low clock while it cools, and only resets once it has idled.
+    """
     start = time.monotonic()
+    idle_since = None
     while True:
         s = gpu_sample()
         if s is None or s["temp_c"] is None:
             print("no reading from nvidia-smi, so not waiting for the GPU to cool down", flush=True)
             return
-        if s["temp_c"] <= below:
+        now = time.monotonic()
+        cool = s["temp_c"] <= below
+        if cool and s.get("pstate") == "P8":
+            idle_since = now if idle_since is None else idle_since
+        else:
+            idle_since = None
+        if cool and (not settle or (idle_since is not None and now - idle_since >= settle)):
             return
-        if time.monotonic() - start >= timeout:
-            print(f"GPU still at {s['temp_c']:.0f} C after {timeout / 60:.0f} min, going on anyway", flush=True)
+        if now - start >= timeout:
+            print(f"GPU at {s['temp_c']:.0f} C in {s.get('pstate')} after {timeout / 60:.0f} min, going on anyway", flush=True)
             return
-        print(f"GPU at {s['temp_c']:.0f} C, waiting for {below:.0f} C", flush=True)
+        if not cool:
+            print(f"GPU at {s['temp_c']:.0f} C, waiting for {below:.0f} C", flush=True)
+        elif idle_since is None:
+            print(f"GPU in {s.get('pstate')}, waiting for it to idle in P8", flush=True)
         time.sleep(poll)
 
 
