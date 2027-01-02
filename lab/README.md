@@ -23,7 +23,9 @@ uv run pytest
 | `grid.toml`          | The candidate grid: which models, at which GPU layer counts.                 |
 | `phase2.py`          | The Phase 2 experiments: placeholders, chunking and context, a long document. |
 | `phase2.toml`        | What `phase2.py` runs, and with which model.                                 |
-| `testsets/`          | The test set manifest, the in-house sets and the protection sets.            |
+| `phase5.py`          | The Phase 5 experiment: glossary terms off, in the prompt, and pinned.        |
+| `phase5.toml`        | What `phase5.py` runs: models, modes and test sets.                           |
+| `testsets/`          | The test set manifest, the in-house, protection and glossary sets.           |
 | `convert/`           | How to build the model files from the official weights.                      |
 | `tests/`             | Tests for the scripts above. CI runs them.                                   |
 
@@ -130,3 +132,42 @@ GPU stays at its throttled clock after a long load until it has idled. It
 still runs long enough to throttle, and that's part of what it measures.
 `--name` writes a second run next to the first, and the table lists every
 run whose name starts with `long`.
+
+## Glossary terms
+
+Phase 5 adds a glossary and two test sets written against it:
+
+| Set           | Direction | Segments | Source                                                          |
+| ------------- | --------- | -------: | --------------------------------------------------------------- |
+| `terms-en-de` | en→de     |       22 | Written for dolm: contract, HR, finance and IT sentences        |
+| `terms-de-en` | de→en     |       23 | The same domains, written in German                             |
+
+`testsets/glossary.csv` holds 30 house terms of a made-up company, in the
+format [docs/GLOSSARY.md](../docs/GLOSSARY.md) describes. Most of them are
+words a model has a good alternative for: "client" or "customer", "sick note"
+or "doctor's certificate". Each segment lists the entries its source uses
+under `terms`, by their first German term, and its reference uses the
+glossary's terms. Two German segments, td22 and td23, hold terms that dolm
+can't find in a German source (an umlaut plural and the start of a
+compound), so they show up as misses dolm doesn't flag.
+
+```powershell
+cd lab
+uv run phase5.py run                             # 3 models x 3 modes x 4 sets
+uv run --group comet phase5.py score --comet
+uv run phase5.py table                           # results/phase5.md, phase5.json
+```
+
+Each model translates the two glossary sets and the two in-house sets
+through `dolm bench --pipeline` three times: without the glossary (`off`),
+with it (`terms`), and with it and `--pin-missed` (`pinned`). Only Hy-MT2
+gets the terms in its prompt; for the TranslateGemma models `terms` only
+checks. The in-house sets weren't written with the glossary in mind, so they
+show whether the terms cost quality on ordinary text.
+
+Term accuracy in the table comes from the script's own check, not from dolm:
+a term counts as kept when any of its target forms appears in the
+translation, ignoring case. That's looser than dolm's word rules, on
+purpose, and the columns next to it count the segments where the two
+disagree. dolm flags nothing in `off` mode, since it has no glossary there.
+

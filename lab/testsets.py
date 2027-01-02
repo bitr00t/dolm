@@ -46,7 +46,7 @@ NEEDS_PIN = 2
 
 
 FIELDS = ("id", "source", "reference", "domain")
-OPTIONAL = ("document", "keep")
+OPTIONAL = ("document", "keep", "terms")
 
 
 def canonical(rows: list[dict]) -> bytes:

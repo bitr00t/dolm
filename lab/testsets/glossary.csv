@@ -1,0 +1,34 @@
+# House terms for dolm's Phase 5 tests: a made-up company's words for
+# contracts, HR, finance and IT. The first term on each side is the one the
+# model should use; `|` adds other forms the check accepts.
+de,en
+Auftraggeber,client
+Auftragnehmer,contractor
+Leistungsbeschreibung,statement of work
+Abnahme,acceptance
+Vertragsstrafe,contractual penalty
+Kündigungsfrist,notice period
+Gewährleistung,warranty
+Geheimhaltungsvereinbarung,non-disclosure agreement|NDA
+Datenschutzbeauftragte|Datenschutzbeauftragter,data protection officer
+Betriebsrat,works council
+Urlaubsanspruch,leave entitlement
+Probezeit,probationary period
+Überstunden,overtime
+Arbeitsunfähigkeitsbescheinigung,sick note
+Kostenvoranschlag,cost estimate
+Mahnung,payment reminder
+Lieferschein,delivery note
+Stichtag,cut-off date
+Geschäftsführerin|Geschäftsführer,managing director
+Handelsregister,commercial register
+Zugangsdaten,credentials
+Störung,outage
+Wartungsfenster,maintenance window
+Freigabe,sign-off
+Änderungsantrag,change request
+Ansprechpartnerin|Ansprechpartner,point of contact
+Mietvertrag,lease
+Vermieter,landlord
+Kaution,security deposit
+Nebenkosten,service charges

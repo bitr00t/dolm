@@ -882,6 +882,24 @@
       "license": "MIT",
       "note": "The German counterpart of protect-en-de, written separately.",
       "sha256": "a5b816159d616b2af7516f31fcb4e960162faa95c9f92b8ebed11004f4c70b72"
+    },
+    {
+      "name": "terms-en-de",
+      "pair": "en-de",
+      "kind": "local",
+      "file": "testsets/terms-en-de.jsonl",
+      "license": "MIT",
+      "note": "Written for dolm's Phase 5: contract, HR, finance and IT sentences that use terms from testsets/glossary.csv. `terms` names each entry a segment uses by its first German term.",
+      "sha256": "e77f750a9a59c91df266412e68d6e84b8d0dc70cb0094a7ad1f14997a3d55c84"
+    },
+    {
+      "name": "terms-de-en",
+      "pair": "de-en",
+      "kind": "local",
+      "file": "testsets/terms-de-en.jsonl",
+      "license": "MIT",
+      "note": "The German counterpart of terms-en-de, written separately. td22 and td23 hold terms dolm can't find in a German source: an umlaut plural and the start of a compound.",
+      "sha256": "4c8624a2e56fa8cc8b23129eb2f76ffb598862aad5e4313f32871778fead90d7"
     }
   ]
 }

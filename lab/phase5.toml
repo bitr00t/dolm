@@ -1,0 +1,40 @@
+# The Phase 5 experiment: what `phase5.py` runs. Every model translates every
+# test set in each mode, through the pipeline. Results land in runs/_phase5/.
+
+# Prompt and answer together, per job, as in Phase 2.
+context = 2048
+# Relative to the repository root, like the paths dolm bench records.
+glossary = "lab/testsets/glossary.csv"
+# The glossary sets carry the terms each segment uses. The in-house sets
+# don't; they show what the glossary costs on text it wasn't written for.
+testsets = ["terms-en-de", "terms-de-en", "inhouse-en-de", "inhouse-de-en"]
+
+# `off` is the baseline: the same pipeline, no glossary. `terms` puts the
+# terms in the prompt where the model has a slot for them and checks every
+# translation. `pinned` adds the second pass with missed terms pinned.
+[[mode]]
+name = "off"
+args = []
+
+[[mode]]
+name = "terms"
+args = ["--glossary", "{glossary}"]
+
+[[mode]]
+name = "pinned"
+args = ["--glossary", "{glossary}", "--pin-missed"]
+
+# Hy-MT2 is the only one with a prompt for terms. The TranslateGemma models
+# show what checking and pinning do for a model without one.
+[[model]]
+name = "hymt2-7b-q4_k_m"
+model = "hy-mt2-7b-q4_k_m"
+
+[[model]]
+name = "tg4b-q4_k_m"
+model = "translategemma-4b-q4_k_m"
+
+[[model]]
+name = "tg12b-q4_k_m"
+model = "translategemma-12b-q4_k_m"
+gpu_layers = 28
