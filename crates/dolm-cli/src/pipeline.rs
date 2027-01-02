@@ -59,6 +59,8 @@ impl PipelineArgs {
             },
             context_tokens: self.context_tokens,
             style: self.placeholders.into(),
+            glossary: None,
+            pin_missed: false,
         }
     }
 
@@ -84,6 +86,8 @@ pub fn describe(flag: &Flag, source: &str) -> String {
         Issue::TooShort => "the translation is much shorter than the source".into(),
         Issue::StructureDiffers => "the Markdown structure changed".into(),
         Issue::CutOff => "hit the token limit, probably cut off".into(),
+        Issue::TermMissing { .. } => "a glossary term is missing".into(),
+        Issue::TermInconsistent { .. } => "uses another glossary term than before".into(),
     };
     if flag.whole_document(source) {
         format!("the whole document: {what}")

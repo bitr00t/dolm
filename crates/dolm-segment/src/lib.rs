@@ -23,7 +23,8 @@ mod split;
 
 pub use budget::pack;
 pub use pipeline::{
-    Chunking, Document, Event, Flag, Format, Issue, Options, Totals, UnitOutput, translate,
+    Chunking, Document, Event, Flag, Format, Issue, Options, Totals, UnitOutput, UnitRetry,
+    retry_unit, translate,
 };
 pub use split::{paragraphs, sentences};
 

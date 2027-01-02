@@ -892,6 +892,7 @@ version = "0.1.0"
 dependencies = [
  "dolm-core",
  "dolm-engine",
+ "dolm-glossary",
  "proptest",
  "pulldown-cmark",
  "serde_json",

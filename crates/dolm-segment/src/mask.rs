@@ -34,6 +34,9 @@ pub enum Kind {
     /// Text that already looks like a placeholder. Masking it keeps it from
     /// being mistaken for one of ours on the way back.
     Literal,
+    /// A glossary term pinned to its translation. Its placeholder comes back
+    /// as the target term, not as the source.
+    Term,
 }
 
 /// A protected byte range in a text.
@@ -41,6 +44,25 @@ pub enum Kind {
 pub struct Span {
     pub range: Range<usize>,
     pub kind: Kind,
+}
+
+/// A glossary term in the source that comes back as its translation.
+///
+/// Pinning is the last resort when a model ignores a term: the term never
+/// reaches the model, only a placeholder does, and the placeholder turns
+/// into the target term on the way back. The model can't get the word
+/// wrong, but it can't inflect it either. A German noun comes back in the
+/// form the glossary lists, whatever its case in the sentence.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Pin {
+    pub range: Range<usize>,
+    pub target: String,
+}
+
+impl fmt::Debug for Pin {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Pin({:?} -> {} bytes)", self.range, self.target.len())
+    }
 }
 
 /// How placeholders are spelled. Which spelling a model leaves alone most
@@ -192,6 +214,8 @@ pub struct Masked {
 struct Slot {
     original: String,
     kind: Kind,
+    /// What the placeholder turns into in a translation, if not `original`.
+    target: Option<String>,
 }
 
 impl fmt::Debug for Masked {
@@ -231,17 +255,40 @@ impl Masked {
     /// and must not overlap, as [`protected_spans`] and [`normalize`] return
     /// them.
     pub fn new(text: &str, spans: &[Span], style: Style) -> Self {
+        Self::with_pins(text, spans, &[], style)
+    }
+
+    /// Like [`Masked::new`], and pin glossary terms as well. A pin that
+    /// overlaps a protected span is dropped: the span wins.
+    pub fn with_pins(text: &str, spans: &[Span], pins: &[Pin], style: Style) -> Self {
+        let mut all: Vec<(Range<usize>, Kind, Option<&str>)> = spans
+            .iter()
+            .map(|s| (s.range.clone(), s.kind, None))
+            .collect();
+        for pin in pins {
+            let clear = spans
+                .iter()
+                .all(|s| s.range.end <= pin.range.start || pin.range.end <= s.range.start);
+            if clear && !pin.range.is_empty() {
+                all.push((pin.range.clone(), Kind::Term, Some(pin.target.as_str())));
+            }
+        }
+        all.sort_by_key(|(range, _, _)| range.start);
         let mut out = String::with_capacity(text.len());
-        let mut slots = Vec::with_capacity(spans.len());
+        let mut slots = Vec::with_capacity(all.len());
         let mut at = 0;
-        for span in spans {
-            out.push_str(&text[at..span.range.start]);
+        for (range, kind, target) in all {
+            if range.start < at {
+                continue;
+            }
+            out.push_str(&text[at..range.start]);
             slots.push(Slot {
-                original: text[span.range.clone()].to_owned(),
-                kind: span.kind,
+                original: text[range.clone()].to_owned(),
+                kind,
+                target: target.map(str::to_owned),
             });
             out.push_str(&style.placeholder(slots.len()));
-            at = span.range.end;
+            at = range.end;
         }
         out.push_str(&text[at..]);
         Self {
@@ -313,7 +360,7 @@ impl Masked {
             };
             seen[n] += 1;
             text.push_str(&translation[at..range.start]);
-            text.push_str(&slot.original);
+            text.push_str(slot.target.as_deref().unwrap_or(&slot.original));
             at = range.end;
         }
         text.push_str(&translation[at..]);
@@ -621,6 +668,35 @@ mod tests {
             .into_iter()
             .map(|s| (&text[s.range], s.kind))
             .collect()
+    }
+
+    #[test]
+    fn pins_come_back_as_their_target() {
+        let text = "Die Kündigungsfrist steht auf https://example.com/frist.";
+        let spans = protected_spans(text);
+        let start = text.find("Kündigungsfrist").unwrap();
+        let pins = [
+            Pin {
+                range: start..start + "Kündigungsfrist".len(),
+                target: "notice period".into(),
+            },
+            // Inside the URL: the span wins.
+            Pin {
+                range: text.find("frist.").unwrap()..text.len() - 1,
+                target: "deadline".into(),
+            },
+        ];
+        let masked = Masked::with_pins(text, &spans, &pins, Style::DoubleBracket);
+        assert_eq!(masked.text(), "Die [[1]] steht auf [[2]].");
+        assert_eq!(masked.kind(1), Some(Kind::Term));
+        let back = masked.restore("The [[1]] is at [[2]].", &[1, 2]);
+        assert!(back.is_clean());
+        assert_eq!(
+            back.text,
+            "The notice period is at https://example.com/frist."
+        );
+        // Written out for a second pass, the source term is what shows.
+        assert_eq!(masked.unmask_except(masked.text(), |_| false), text);
     }
 
     #[test]

@@ -10,6 +10,7 @@ repository.workspace = true
 [dependencies]
 dolm-core.workspace = true
 dolm-engine.workspace = true
+dolm-glossary.workspace = true
 pulldown-cmark = { version = "0.13.6", default-features = false }
 unicode-segmentation = "1.14.0"
 

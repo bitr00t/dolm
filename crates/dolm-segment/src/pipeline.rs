@@ -12,14 +12,16 @@
 //! everything kept between units. Cancelling stops the chunk in flight after
 //! its current token, and the result then holds what was finished.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
+use std::sync::Arc;
 use std::time::Instant;
 
 use dolm_core::{LangPair, SecretText};
-use dolm_engine::{CancelToken, Engine, EngineError, Finish, Request};
+use dolm_engine::{CancelToken, Engine, EngineError, Finish, Request, Term};
+use dolm_glossary::Glossary;
 
-use crate::mask::{self, Kind, Masked, Style};
+use crate::mask::{self, Kind, Masked, Pin, Style};
 use crate::{Piece, Unit, budget, check, markdown, paragraphs, sentences};
 
 /// How the source is written.
@@ -59,6 +61,12 @@ pub struct Options {
     /// as context, where the engine takes context. Zero turns it off.
     pub context_tokens: u32,
     pub style: Style,
+    /// A glossary. Its terms go into the prompt where the engine takes
+    /// them, and every unit's translation gets checked against it.
+    pub glossary: Option<Arc<Glossary>>,
+    /// Translate a unit that missed a glossary term once more, with the
+    /// terms it missed pinned to their translation.
+    pub pin_missed: bool,
 }
 
 /// Something about one unit, or the whole document, that needs a look.
@@ -85,6 +93,12 @@ pub enum Issue {
     StructureDiffers,
     /// The model hit the token limit; the translation is probably cut off.
     CutOff,
+    /// The source uses a term from glossary entry `entry`, and the
+    /// translation uses none of the entry's terms.
+    TermMissing { entry: usize },
+    /// The translation uses a different one of entry `entry`'s accepted
+    /// terms than an earlier unit did.
+    TermInconsistent { entry: usize },
 }
 
 impl Issue {
@@ -97,6 +111,16 @@ impl Issue {
             Self::TooShort => "too-short",
             Self::StructureDiffers => "structure-differs",
             Self::CutOff => "cut-off",
+            Self::TermMissing { .. } => "term-missing",
+            Self::TermInconsistent { .. } => "term-inconsistent",
+        }
+    }
+
+    /// The glossary entry a term flag is about.
+    pub fn entry(&self) -> Option<usize> {
+        match self {
+            Self::TermMissing { entry } | Self::TermInconsistent { entry } => Some(*entry),
+            _ => None,
         }
     }
 }
@@ -119,6 +143,8 @@ pub struct Totals {
     pub chunks: usize,
     /// Chunks that needed a second pass without placeholders.
     pub retries: usize,
+    /// Units translated again with glossary terms pinned.
+    pub pinned: usize,
     /// The chunk limit in tokens after the window was taken into account.
     pub chunk_limit: usize,
     pub prompt_tokens: u64,
@@ -149,6 +175,8 @@ pub struct UnitOutput {
     pub target: Range<usize>,
     pub chunks: usize,
     pub retries: usize,
+    /// Whether it ran again with glossary terms pinned.
+    pub pinned: bool,
     pub prompt_tokens: u64,
     pub generated_tokens: u64,
     pub prompt_ms: f64,
@@ -198,10 +226,7 @@ pub fn translate(
 ) -> Result<Document, EngineError> {
     let started = Instant::now();
     let text = source.expose();
-    let pieces = match options.format {
-        Format::Plain => paragraphs(text),
-        Format::Markdown => markdown::pieces(text),
-    };
+    let pieces = pieces_of(text, options.format);
     let use_context = options.context_tokens > 0 && engine.takes_context();
     let limit = chunk_limit(engine, pair, options, use_context)?;
 
@@ -210,28 +235,7 @@ pub fn translate(
         let Piece::Translate(unit) = piece else {
             continue;
         };
-        let spans = mask::normalize(
-            unit.protect
-                .iter()
-                .cloned()
-                .chain(mask::protected_spans(&unit.text))
-                .collect(),
-        );
-        let masked = Masked::new(&unit.text, &spans, options.style);
-        let sents = sentences(masked.text(), pair.source());
-        let chunks = match options.chunking {
-            Chunking::Sentences => sents
-                .iter()
-                .flat_map(|s| {
-                    budget::pack(masked.text(), std::slice::from_ref(s), limit, &|t| {
-                        engine.count_tokens(t)
-                    })
-                })
-                .collect(),
-            Chunking::Tokens(_) => {
-                budget::pack(masked.text(), &sents, limit, &|t| engine.count_tokens(t))
-            }
-        };
+        let (masked, chunks) = prepare(&*engine, pair, unit, &[], options, limit);
         plans.push(Plan {
             unit: i,
             masked,
@@ -254,12 +258,14 @@ pub fn translate(
     } else {
         0
     });
+    // The glossary variant each entry got first, for the consistency check.
+    let mut variants: HashMap<usize, usize> = HashMap::new();
     let mut done = 0;
     let mut finish = Finish::Stop;
     let mut next_piece = 0;
     sink(Event::Progress { done, total });
 
-    'plans: for plan in &plans {
+    for plan in &plans {
         // Everything kept between the previous unit and this one.
         for piece in &pieces[next_piece..plan.unit] {
             emit(&mut out, sink, &text[piece.range()]);
@@ -269,79 +275,66 @@ pub fn translate(
             unreachable!("plans only point at units");
         };
 
-        let mut translated = String::new();
         let before = totals.clone();
-        for chunk in &plan.chunks {
-            if cancel.is_cancelled() {
-                finish = Finish::Cancelled;
-                break 'plans;
-            }
-            let part = &plan.masked.text()[chunk.clone()];
-            let core = part.trim();
-            let lead = &part[..part.len() - part.trim_start().len()];
-            let trail = &part[lead.len() + core.len()..];
-            let context = history.text();
-            let result = translate_chunk(
+        let mut pass = unit_pass(
+            engine,
+            pair,
+            unit,
+            &plan.masked,
+            &plan.chunks,
+            options,
+            Some(&mut history),
+            cancel,
+            &mut totals,
+            &mut || {
+                done += 1;
+                sink(Event::Progress { done, total });
+            },
+        )?;
+        let missed = missed_terms(&pass.issues);
+        if options.pin_missed && pass.finish == Finish::Stop && !missed.is_empty() {
+            let (masked, chunks) = prepare(&*engine, pair, unit, &missed, options, limit);
+            pass = unit_pass(
                 engine,
                 pair,
-                &plan.masked,
-                core,
-                (!context.is_empty()).then_some(context.as_str()),
+                unit,
+                &masked,
+                &chunks,
+                options,
+                None,
                 cancel,
                 &mut totals,
+                &mut || {},
             )?;
-            if result.finish == Finish::Cancelled {
-                finish = Finish::Cancelled;
-                break 'plans;
-            }
-            let range = unit.range.clone();
-            if result.finish == Finish::Length {
-                flags.push(Flag {
-                    range: range.clone(),
-                    issue: Issue::CutOff,
-                });
-            }
-            if result.lost > 0 {
-                flags.push(Flag {
-                    range: range.clone(),
-                    issue: Issue::PlaceholderLost(result.lost),
-                });
-            }
-            if result.duplicated > 0 {
-                flags.push(Flag {
-                    range,
-                    issue: Issue::PlaceholderDuplicated(result.duplicated),
-                });
-            }
-            translated.push_str(lead);
-            translated.push_str(&result.text);
-            translated.push_str(trail);
-            history.push(&context_text(&plan.masked, part), &|t| {
-                engine.count_tokens(t)
-            });
-            done += 1;
-            sink(Event::Progress { done, total });
+            totals.pinned += 1;
         }
-        history.end_paragraph();
-        if options.format == Format::Markdown {
-            translated = markdown::escape_line_starts(&unit.text, &translated);
+        if pass.finish == Finish::Cancelled {
+            finish = Finish::Cancelled;
+            break;
         }
 
-        flags.extend(
-            check_unit(unit, &translated, pair, options)
-                .into_iter()
-                .map(|issue| Flag {
-                    range: unit.range.clone(),
-                    issue,
-                }),
-        );
+        let range = unit.range.clone();
+        flags.extend(pass.issues.into_iter().map(|issue| Flag {
+            range: range.clone(),
+            issue,
+        }));
+        for (entry, variant) in pass.used {
+            let first = *variants.entry(entry).or_insert(variant);
+            if first != variant {
+                flags.push(Flag {
+                    range: range.clone(),
+                    issue: Issue::TermInconsistent { entry },
+                });
+            }
+        }
         let start = out.len();
-        emit(&mut out, sink, &unit.restore_lines(&translated));
+        emit(&mut out, sink, &unit.restore_lines(&pass.text));
         units.push(UnitOutput {
-            source: unit.range.clone(),
+            source: range,
             target: start..out.len(),
             chunks: plan.chunks.len(),
             retries: totals.retries - before.retries,
+            pinned: totals.pinned > before.pinned,
             prompt_tokens: totals.prompt_tokens - before.prompt_tokens,
             generated_tokens: totals.generated_tokens - before.generated_tokens,
             prompt_ms: totals.prompt_ms - before.prompt_ms,
@@ -373,11 +366,279 @@ pub fn translate(
     })
 }
 
+/// One unit translated again, on its own, with some glossary terms pinned.
+#[derive(Debug)]
+pub struct UnitRetry {
+    /// The unit's new translation, with its line prefixes back in place, so
+    /// it replaces the old one byte for byte.
+    pub text: SecretText,
+    /// The flags for the new translation. Their ranges are the unit's.
+    pub flags: Vec<Flag>,
+    pub totals: Totals,
+    pub finish: Finish,
+}
+
+/// Translate the unit at `range` of `source` again, with the glossary
+/// entries in `pin` pinned to their preferred translation.
+///
+/// This is the targeted retry for a unit that missed a term. `range` is the
+/// unit's range from a [`Flag`] or a [`UnitOutput`] of the same source and
+/// format; anything else returns `None`. The unit goes through the pipeline
+/// alone, so it gets no context, and the consistency check, which needs the
+/// whole document, doesn't run.
+pub fn retry_unit(
+    engine: &mut dyn Engine,
+    pair: LangPair,
+    source: &SecretText,
+    options: &Options,
+    range: Range<usize>,
+    pin: &[usize],
+    cancel: &CancelToken,
+) -> Result<Option<UnitRetry>, EngineError> {
+    let started = Instant::now();
+    let pieces = pieces_of(source.expose(), options.format);
+    let Some(unit) = pieces.iter().find_map(|p| match p {
+        Piece::Translate(unit) if unit.range == range => Some(unit),
+        _ => None,
+    }) else {
+        return Ok(None);
+    };
+    let limit = chunk_limit(engine, pair, options, false)?;
+    let (masked, chunks) = prepare(&*engine, pair, unit, pin, options, limit);
+    let mut totals = Totals {
+        units: 1,
+        chunks: chunks.len(),
+        chunk_limit: limit,
+        pinned: usize::from(!pin.is_empty()),
+        ..Totals::default()
+    };
+    let pass = unit_pass(
+        engine,
+        pair,
+        unit,
+        &masked,
+        &chunks,
+        options,
+        None,
+        cancel,
+        &mut totals,
+        &mut || {},
+    )?;
+    totals.total_ms = started.elapsed().as_secs_f64() * 1000.0;
+    Ok(Some(UnitRetry {
+        text: SecretText::new(unit.restore_lines(&pass.text)),
+        flags: pass
+            .issues
+            .into_iter()
+            .map(|issue| Flag {
+                range: unit.range.clone(),
+                issue,
+            })
+            .collect(),
+        totals,
+        finish: pass.finish,
+    }))
+}
+
 fn emit(out: &mut SecretText, sink: &mut dyn FnMut(Event<'_>), text: &str) {
     if !text.is_empty() {
         out.push_str(text);
         sink(Event::Text(text));
     }
+}
+
+fn pieces_of(text: &str, format: Format) -> Vec<Piece> {
+    match format {
+        Format::Plain => paragraphs(text),
+        Format::Markdown => markdown::pieces(text),
+    }
+}
+
+/// Mask a unit, with the glossary entries in `pin` pinned, and cut it into
+/// chunks.
+fn prepare(
+    engine: &dyn Engine,
+    pair: LangPair,
+    unit: &Unit,
+    pin: &[usize],
+    options: &Options,
+    limit: usize,
+) -> (Masked, Vec<Range<usize>>) {
+    let spans = mask::normalize(
+        unit.protect
+            .iter()
+            .cloned()
+            .chain(mask::protected_spans(&unit.text))
+            .collect(),
+    );
+    let pins: Vec<Pin> = match &options.glossary {
+        Some(glossary) if !pin.is_empty() => glossary
+            .find(&unit.text, pair.source())
+            .into_iter()
+            .filter(|hit| pin.contains(&hit.entry))
+            .filter_map(|hit| {
+                Some(Pin {
+                    range: hit.range,
+                    target: glossary
+                        .entry(hit.entry)?
+                        .preferred(pair.target())
+                        .to_owned(),
+                })
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    let masked = Masked::with_pins(&unit.text, &spans, &pins, options.style);
+    let sents = sentences(masked.text(), pair.source());
+    let chunks = match options.chunking {
+        Chunking::Sentences => sents
+            .iter()
+            .flat_map(|s| {
+                budget::pack(masked.text(), std::slice::from_ref(s), limit, &|t| {
+                    engine.count_tokens(t)
+                })
+            })
+            .collect(),
+        Chunking::Tokens(_) => {
+            budget::pack(masked.text(), &sents, limit, &|t| engine.count_tokens(t))
+        }
+    };
+    (masked, chunks)
+}
+
+/// A unit's translation and what the checks found.
+struct Pass {
+    text: String,
+    issues: Vec<Issue>,
+    /// Each glossary entry the unit's source uses, with the variant its
+    /// translation has.
+    used: Vec<(usize, usize)>,
+    finish: Finish,
+}
+
+/// Send a unit's chunks through the engine and check the result.
+#[allow(clippy::too_many_arguments)]
+fn unit_pass(
+    engine: &mut dyn Engine,
+    pair: LangPair,
+    unit: &Unit,
+    masked: &Masked,
+    chunks: &[Range<usize>],
+    options: &Options,
+    mut history: Option<&mut History>,
+    cancel: &CancelToken,
+    totals: &mut Totals,
+    progress: &mut dyn FnMut(),
+) -> Result<Pass, EngineError> {
+    let mut translated = String::new();
+    let mut issues = Vec::new();
+    let cancelled = || Pass {
+        text: String::new(),
+        issues: Vec::new(),
+        used: Vec::new(),
+        finish: Finish::Cancelled,
+    };
+    for chunk in chunks {
+        if cancel.is_cancelled() {
+            return Ok(cancelled());
+        }
+        let part = &masked.text()[chunk.clone()];
+        let core = part.trim();
+        let lead = &part[..part.len() - part.trim_start().len()];
+        let trail = &part[lead.len() + core.len()..];
+        let terms = chunk_terms(&*engine, pair, options, core);
+        // Hy-MT2 has a prompt for terms and one for context, not one for
+        // both. The terms matter more.
+        let context = match &history {
+            Some(h) if terms.is_empty() => Some(h.text()).filter(|c| !c.is_empty()),
+            _ => None,
+        };
+        let result = translate_chunk(
+            engine,
+            pair,
+            masked,
+            core,
+            context.as_deref(),
+            &terms,
+            cancel,
+            totals,
+        )?;
+        if result.finish == Finish::Cancelled {
+            return Ok(cancelled());
+        }
+        if result.finish == Finish::Length {
+            issues.push(Issue::CutOff);
+        }
+        if result.lost > 0 {
+            issues.push(Issue::PlaceholderLost(result.lost));
+        }
+        if result.duplicated > 0 {
+            issues.push(Issue::PlaceholderDuplicated(result.duplicated));
+        }
+        translated.push_str(lead);
+        translated.push_str(&result.text);
+        translated.push_str(trail);
+        if let Some(h) = history.as_deref_mut() {
+            h.push(&context_text(masked, part), &|t| engine.count_tokens(t));
+        }
+        progress();
+    }
+    if let Some(h) = history {
+        h.end_paragraph();
+    }
+    if options.format == Format::Markdown {
+        translated = markdown::escape_line_starts(&unit.text, &translated);
+    }
+    let (checks, used) = check_unit(unit, &translated, pair, options);
+    issues.extend(checks);
+    Ok(Pass {
+        text: translated,
+        issues,
+        used,
+        finish: Finish::Stop,
+    })
+}
+
+/// The glossary entries a unit's translation missed.
+fn missed_terms(issues: &[Issue]) -> Vec<usize> {
+    issues
+        .iter()
+        .filter_map(|issue| match issue {
+            Issue::TermMissing { entry } => Some(*entry),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The most terms one prompt carries. A chunk with more than this is rare,
+/// and the check still covers the rest.
+const MAX_TERMS: usize = 32;
+
+/// The glossary terms in a chunk, for an engine that takes them: each entry
+/// once, in the order the chunk uses them.
+fn chunk_terms(engine: &dyn Engine, pair: LangPair, options: &Options, chunk: &str) -> Vec<Term> {
+    let Some(glossary) = options.glossary.as_deref() else {
+        return Vec::new();
+    };
+    if !engine.takes_terms() {
+        return Vec::new();
+    }
+    let mut seen = Vec::new();
+    let mut terms = Vec::new();
+    for hit in glossary.find(chunk, pair.source()) {
+        if seen.contains(&hit.entry) || terms.len() == MAX_TERMS {
+            continue;
+        }
+        let Some(entry) = glossary.entry(hit.entry) else {
+            continue;
+        };
+        seen.push(hit.entry);
+        terms.push(Term {
+            source: entry.terms(pair.source())[hit.term].clone(),
+            target: entry.preferred(pair.target()).to_owned(),
+        });
+    }
+    terms
 }
 
 /// The most source tokens one chunk may have.
@@ -395,10 +656,10 @@ fn chunk_limit(
     let probe = SecretText::new("x");
     let probe_tokens = engine.count_tokens(probe.expose());
     let request = Request {
-        terms: &[],
         pair,
         text: &probe,
         context: use_context.then_some(&probe),
+        terms: &[],
         max_new_tokens: 0,
         cancel: CancelToken::new(),
     };
@@ -423,12 +684,14 @@ struct ChunkResult {
     duplicated: usize,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn translate_chunk(
     engine: &mut dyn Engine,
     pair: LangPair,
     masked: &Masked,
     core: &str,
     context: Option<&str>,
+    terms: &[Term],
     cancel: &CancelToken,
     totals: &mut Totals,
 ) -> Result<ChunkResult, EngineError> {
@@ -449,7 +712,7 @@ fn translate_chunk(
     }
 
     let context = context.map(SecretText::new);
-    let (output, finish) = run(engine, pair, core, context.as_ref(), cancel, totals)?;
+    let (output, finish) = run(engine, pair, core, context.as_ref(), terms, cancel, totals)?;
     let restored = masked.restore(&output, &expected);
     if restored.is_clean() || finish == Finish::Cancelled {
         return Ok(ChunkResult {
@@ -478,7 +741,15 @@ fn translate_chunk(
     }
     totals.retries += 1;
     let plain = masked.unmask_except(core, |kind| kind == Kind::ControlToken);
-    let (output, finish) = run(engine, pair, &plain, context.as_ref(), cancel, totals)?;
+    let (output, finish) = run(
+        engine,
+        pair,
+        &plain,
+        context.as_ref(),
+        terms,
+        cancel,
+        totals,
+    )?;
     let restored = masked.restore(&output, &control);
     Ok(ChunkResult {
         text: restored.text,
@@ -493,15 +764,16 @@ fn run(
     pair: LangPair,
     text: &str,
     context: Option<&SecretText>,
+    terms: &[Term],
     cancel: &CancelToken,
     totals: &mut Totals,
 ) -> Result<(String, Finish), EngineError> {
     let text = SecretText::new(text);
     let mut request = Request {
-        terms: &[],
         pair,
         text: &text,
         context,
+        terms,
         max_new_tokens: 0,
         cancel: cancel.clone(),
     };
@@ -586,9 +858,16 @@ impl History {
     }
 }
 
-/// The checks that look at a whole unit once all its chunks are back.
-fn check_unit(unit: &Unit, translated: &str, pair: LangPair, options: &Options) -> Vec<Issue> {
+/// The checks that look at a whole unit once all its chunks are back, and
+/// the glossary variant the translation used for each entry it needed.
+fn check_unit(
+    unit: &Unit,
+    translated: &str,
+    pair: LangPair,
+    options: &Options,
+) -> (Vec<Issue>, Vec<(usize, usize)>) {
     let mut issues = Vec::new();
+    let mut used = Vec::new();
     let source = without_spans(
         &unit.text,
         &mask::normalize(
@@ -615,7 +894,21 @@ fn check_unit(unit: &Unit, translated: &str, pair: LangPair, options: &Options) 
     {
         issues.push(Issue::StructureDiffers);
     }
-    issues
+    if let Some(glossary) = options.glossary.as_deref() {
+        let mut entries: Vec<usize> = Vec::new();
+        for hit in glossary.find(&source, pair.source()) {
+            if !entries.contains(&hit.entry) {
+                entries.push(hit.entry);
+            }
+        }
+        for entry in entries {
+            match glossary.find_entry(entry, &target, pair.target()) {
+                Some(hit) => used.push((entry, hit.term)),
+                None => issues.push(Issue::TermMissing { entry }),
+            }
+        }
+    }
+    (issues, used)
 }
 
 fn without_spans(text: &str, spans: &[mask::Span]) -> String {

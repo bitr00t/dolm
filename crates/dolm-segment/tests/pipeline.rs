@@ -4,21 +4,27 @@
 //! plumbing: whatever the pipeline cuts, masks and chunks, the output has to
 //! be the source again, byte for byte.
 
+use std::sync::Arc;
+
 use dolm_core::{Lang, LangPair, SecretText};
 use dolm_engine::{CancelToken, Engine, EngineError, Finish, Request, Stats, Translation};
+use dolm_glossary::Glossary;
 use dolm_segment::mask::Style;
-use dolm_segment::{Chunking, Event, Format, Issue, Options, translate};
+use dolm_segment::{Chunking, Event, Format, Issue, Options, retry_unit, translate};
 use proptest::prelude::*;
 
 type Script = Box<dyn FnMut(&str, usize) -> (String, Finish)>;
 
 /// An engine that answers with whatever its script returns. Tokens are
-/// words. It remembers every request's text and context.
+/// words. It remembers every request's text and context, and the glossary
+/// terms it got.
 struct Scripted {
     script: Script,
     window: u32,
     takes_context: bool,
+    takes_terms: bool,
     calls: Vec<(String, Option<String>)>,
+    terms: Vec<Vec<(String, String)>>,
 }
 
 impl Scripted {
@@ -27,7 +33,9 @@ impl Scripted {
             script: Box::new(script),
             window: 4096,
             takes_context: false,
+            takes_terms: false,
             calls: Vec::new(),
+            terms: Vec::new(),
         }
     }
 
@@ -51,6 +59,13 @@ impl Engine for Scripted {
             text.to_owned(),
             request.context.map(|c| c.expose().to_owned()),
         ));
+        self.terms.push(
+            request
+                .terms
+                .iter()
+                .map(|t| (t.source.clone(), t.target.clone()))
+                .collect(),
+        );
         let (out, finish) = (self.script)(text, self.calls.len());
         sink(&out);
         Ok(Translation {
@@ -76,12 +91,12 @@ impl Engine for Scripted {
         self.window
     }
 
-    fn takes_terms(&self) -> bool {
-        false
-    }
-
     fn takes_context(&self) -> bool {
         self.takes_context
+    }
+
+    fn takes_terms(&self) -> bool {
+        self.takes_terms
     }
 }
 
@@ -397,4 +412,207 @@ proptest! {
         prop_assert_eq!(out.text.expose(), doc.as_str());
         prop_assert!(out.flags.is_empty(), "{:?}", out.flags);
     }
+}
+
+fn glossary(csv: &str) -> Option<Arc<Glossary>> {
+    Some(Arc::new(Glossary::from_csv(csv).unwrap()))
+}
+
+/// Swaps words for their English glossary term, the way a model that
+/// follows the glossary would, and leaves everything else.
+fn follow(pairs: &'static [(&'static str, &'static str)]) -> Scripted {
+    Scripted::new(move |text, _| {
+        let mut out = text.to_owned();
+        for (de, en) in pairs {
+            out = out.replace(de, en);
+        }
+        (out, Finish::Stop)
+    })
+}
+
+const TENANCY: &str = "Der Mieter zahlt die Kaution.\n\nDie Kaution des Mieters ist fällig.\n";
+
+#[test]
+fn glossary_terms_reach_the_prompt_chunk_by_chunk() {
+    let mut engine = follow(&[("Mieter", "tenant"), ("Kaution", "deposit")]);
+    engine.takes_terms = true;
+    let options = Options {
+        glossary: glossary("de,en\nMieter,tenant\nKaution,deposit\nMiete,rent\n"),
+        ..Options::default()
+    };
+    let doc = run(&mut engine, TENANCY, &options);
+    let pair = |a: &str, b: &str| (a.to_owned(), b.to_owned());
+    assert_eq!(
+        engine.terms,
+        [
+            vec![pair("Mieter", "tenant"), pair("Kaution", "deposit")],
+            vec![pair("Kaution", "deposit"), pair("Mieter", "tenant")],
+        ]
+    );
+    assert!(doc.flags.is_empty(), "{:?}", doc.flags);
+}
+
+#[test]
+fn engines_without_a_terms_prompt_get_none_but_are_checked() {
+    let mut engine = Scripted::echo();
+    let options = Options {
+        glossary: glossary("de,en\nMieter,tenant\nKaution,deposit\n"),
+        ..Options::default()
+    };
+    let doc = run(&mut engine, TENANCY, &options);
+    assert!(engine.terms.iter().all(Vec::is_empty));
+    let issues: Vec<&Issue> = doc.flags.iter().map(|f| &f.issue).collect();
+    assert_eq!(
+        issues,
+        [
+            &Issue::TermMissing { entry: 0 },
+            &Issue::TermMissing { entry: 1 },
+            &Issue::TermMissing { entry: 1 },
+            &Issue::TermMissing { entry: 0 },
+        ]
+    );
+    assert_eq!(doc.flags[2].line(TENANCY), 3);
+}
+
+#[test]
+fn a_missed_term_gets_pinned_on_the_second_try() {
+    // The model ignores the glossary; only placeholders get through.
+    let mut engine = follow(&[("Kaution", "deposit"), ("Der", "The"), ("zahlt", "pays")]);
+    let options = Options {
+        glossary: glossary("de,en\nMietvertrag|Mietkontrakt,lease\nKaution,deposit\n"),
+        pin_missed: true,
+        ..Options::default()
+    };
+    let source = "Der Mieter zahlt die Kaution laut Mietvertrags.";
+    let doc = run(&mut engine, source, &options);
+    assert!(doc.flags.is_empty(), "{:?}", doc.flags);
+    assert_eq!(doc.totals.pinned, 1);
+    assert_eq!(engine.calls.len(), 2);
+    assert!(
+        !engine.calls[1].0.contains("Mietvertrag"),
+        "{}",
+        engine.calls[1].0
+    );
+    assert!(
+        engine.calls[1].0.contains("Kaution"),
+        "only missed terms get pinned"
+    );
+    assert_eq!(doc.text.expose(), "The Mieter pays die deposit laut lease.");
+}
+
+#[test]
+fn terms_in_protected_spans_dont_count() {
+    let mut engine = Scripted::echo();
+    let options = Options {
+        glossary: glossary("de,en\nMieter,tenant\n"),
+        ..Options::default()
+    };
+    let doc = run(
+        &mut engine,
+        "Siehe https://example.com/Mieter/liste.",
+        &options,
+    );
+    assert!(doc.flags.is_empty(), "{:?}", doc.flags);
+}
+
+#[test]
+fn switching_between_accepted_terms_is_flagged() {
+    let mut engine = Scripted::new(|text, call| {
+        let en = if call == 1 { "tenant" } else { "lessee" };
+        (text.replace("Mieter", en), Finish::Stop)
+    });
+    let options = Options {
+        glossary: glossary("de,en\nMieter,tenant|lessee\n"),
+        ..Options::default()
+    };
+    let doc = run(
+        &mut engine,
+        "Der Mieter zahlt.\n\nDer Mieter kündigt.\n\nDer Mieter zieht aus.\n",
+        &options,
+    );
+    let issues: Vec<(usize, &Issue)> = doc
+        .flags
+        .iter()
+        .map(|f| (f.range.start, &f.issue))
+        .collect();
+    assert_eq!(
+        issues,
+        [
+            (19, &Issue::TermInconsistent { entry: 0 }),
+            (41, &Issue::TermInconsistent { entry: 0 }),
+        ]
+    );
+}
+
+#[test]
+fn chunks_with_terms_go_without_context() {
+    let mut engine = Scripted::echo();
+    engine.takes_context = true;
+    engine.takes_terms = true;
+    let options = Options {
+        glossary: glossary("de,en\nKaution,deposit\n"),
+        context_tokens: 100,
+        ..Options::default()
+    };
+    run(
+        &mut engine,
+        "Er zahlt pünktlich.\n\nDie Miete steigt.\n\nDie Kaution bleibt.\n",
+        &options,
+    );
+    let context: Vec<bool> = engine.calls.iter().map(|(_, c)| c.is_some()).collect();
+    assert_eq!(context, [false, true, false]);
+    assert!(engine.terms[2].len() == 1);
+}
+
+#[test]
+fn one_unit_can_be_retried_with_pins() {
+    let source = SecretText::new("Die Miete steigt.\n\n> Der Mieter zahlt\n> die Kaution.\n");
+    let options = Options {
+        format: Format::Markdown,
+        glossary: glossary("de,en\nMieter,tenant\nKaution,deposit\n"),
+        ..Options::default()
+    };
+    let mut engine = Scripted::echo();
+    let doc = run(&mut engine, source.expose(), &options);
+    let flagged = &doc.flags[0];
+    assert_eq!(flagged.issue, Issue::TermMissing { entry: 0 });
+    let unit = doc
+        .units
+        .iter()
+        .find(|u| u.source == flagged.range)
+        .unwrap()
+        .clone();
+
+    let retry = retry_unit(
+        &mut engine,
+        de_en(),
+        &source,
+        &options,
+        flagged.range.clone(),
+        &[0, 1],
+        &CancelToken::new(),
+    )
+    .unwrap()
+    .unwrap();
+    assert!(retry.flags.is_empty(), "{:?}", retry.flags);
+    assert_eq!(retry.totals.pinned, 1);
+    // The new text drops in where the old one was.
+    let mut text = doc.text.expose().to_owned();
+    text.replace_range(unit.target.clone(), retry.text.expose());
+    assert_eq!(
+        text,
+        "Die Miete steigt.\n\n> Der tenant zahlt\n> die deposit.\n"
+    );
+
+    let nothing = retry_unit(
+        &mut engine,
+        de_en(),
+        &source,
+        &options,
+        0..3,
+        &[0],
+        &CancelToken::new(),
+    )
+    .unwrap();
+    assert!(nothing.is_none());
 }
