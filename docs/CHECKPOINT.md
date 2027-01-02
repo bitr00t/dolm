@@ -723,6 +723,14 @@ webview drill showed it sees what lands there: the `localStorage` entry
 sat in LevelDB's log file in plain bytes. On Linux, WebKitGTK uses the
 app's own profile under WebDriver.
 
+**The suite leaked its own marker once.** In the pull request, CI's log
+drill failed because the disk check found the marker too, in files under
+`~/actions-runner/extracted/_diag`. The suite had echoed the app's output,
+the drill's line included, and the runner keeps the log of every step in
+files under home. Earlier runs had passed, presumably because the runner
+hadn't written those files yet when the scan ran. The suite now blanks the
+marker out of what it prints and checks the real output itself.
+
 **The MSVC linker drops llama.cpp's downloader as well.** Both binary
 tests pass on Windows, so it's not a quirk of the GNU linker.
 

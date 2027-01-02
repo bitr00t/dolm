@@ -132,9 +132,11 @@ npm run leak -- --expect webview  # the text in the page's localStorage
 
 Two things to know about them:
 
-- Don't redirect the output of a drill run into a file under your home or
-  temp directory. The log drill prints the marker, the file gets it, and the
-  disk check finds it there too, which fails the run.
+- The suite passes the test run's output on with the marker blanked out as
+  `<marker>`, and checks the real output itself. Otherwise a log of the run
+  under home or temp would hold the log drill's marker, and the disk check
+  would find it there too. CI needs that: the runner keeps the log of every
+  step in files under home.
 - The webview drill leaves one `localStorage` entry with a marker and some
   sample text in it. The app never reads it. On Linux it lands in the
   app's real profile: delete `~/.local/share/io.github.bitr00t.dolm/localstorage`

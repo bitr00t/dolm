@@ -91,6 +91,22 @@ async function startupSockets() {
   return result;
 }
 
+// Passes a child's output through line by line, with the marker blanked
+// out. Whatever shows the output may keep it: the CI runner writes the
+// log of every step to files under home, and the scan would find the
+// marker there.
+function echo(stream, to) {
+  const hide = new RegExp(marker, 'gi');
+  let rest = '';
+  stream.setEncoding('utf8');
+  stream.on('data', (d) => {
+    const lines = (rest + d).split('\n');
+    rest = lines.pop();
+    for (const l of lines) to.write(l.replace(hide, '<marker>') + '\n');
+  });
+  stream.on('end', () => rest && to.write(rest.replace(hide, '<marker>')));
+}
+
 // 3. The WebDriver run, with its output kept for step 4.
 function webdriverRun() {
   return new Promise((resolve) => {
@@ -101,15 +117,11 @@ function webdriverRun() {
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let output = '';
-    child.stdout.on('data', (d) => {
-      output += d;
-      process.stdout.write(d);
-    });
-    child.stderr.on('data', (d) => {
-      output += d;
-      process.stderr.write(d);
-    });
-    child.on('exit', (code) => resolve({ code, output }));
+    child.stdout.on('data', (d) => (output += d));
+    child.stderr.on('data', (d) => (output += d));
+    echo(child.stdout, process.stdout);
+    echo(child.stderr, process.stderr);
+    child.on('close', (code) => resolve({ code, output }));
   });
 }
 
