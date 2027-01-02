@@ -13,6 +13,8 @@ export const SETTINGS: Settings = {
   to: 'de',
   detect: true,
   theme: 'system',
+  'clipboard-clear-seconds': 30,
+  'screen-capture': false,
 };
 
 export const MODELS: ModelRow[] = [
@@ -81,6 +83,8 @@ export class FakeApi implements Api {
     onProgress(1);
     return MODELS;
   });
+  private_ = true;
+  copyText = vi.fn(async () => this.private_);
   openFile = vi.fn(async (path: string) => ({ text: `text of ${path}`, markdown: path.endsWith('.md') }));
   onModelChanged = vi.fn(async (h: (s: Status) => void) => {
     this.modelHandler = h;

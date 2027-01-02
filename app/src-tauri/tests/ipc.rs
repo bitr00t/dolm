@@ -196,6 +196,26 @@ fn save_settings_checks_before_it_writes() {
 }
 
 #[test]
+fn the_window_starts_private() {
+    let app = app();
+    let settings = call(&app, "startup", json!({})).unwrap()["settings"].clone();
+    assert_eq!(settings["screen-capture"], false);
+    assert_eq!(settings["clipboard-clear-seconds"], 30);
+}
+
+// On Windows this would replace what's on the real clipboard; the unit
+// test in clipboard.rs covers it there, when asked for.
+#[cfg(not(windows))]
+#[test]
+fn copy_text_leaves_it_to_the_webview_here() {
+    let app = app();
+    assert_eq!(
+        call(&app, "copy_text", json!({ "text": "Kündigung" })).unwrap(),
+        false
+    );
+}
+
+#[test]
 fn open_file_refuses_other_file_types() {
     let app = app();
     let dir = tempfile::tempdir().unwrap();
@@ -207,4 +227,30 @@ fn open_file_refuses_other_file_types() {
     let exe = dir.path().join("tool.exe");
     std::fs::write(&exe, "MZ").unwrap();
     assert!(call(&app, "open_file", json!({ "path": exe })).is_err());
+}
+
+#[cfg(not(feature = "leak-drill"))]
+#[test]
+fn a_normal_build_has_no_drills_in_it() {
+    let binary = std::fs::read(env!("CARGO_BIN_EXE_dolm-app")).unwrap();
+    let needle = b"DOLM_LEAK_DRILL";
+    assert!(
+        !binary.windows(needle.len()).any(|w| w == needle),
+        "the drill code is in a normal build"
+    );
+}
+
+// The same check as in the CLI's leak test: llama.cpp's model downloader
+// must not be linked in.
+#[cfg(feature = "llama")]
+#[test]
+fn llama_cpp_s_downloader_isnt_linked_in() {
+    let binary = std::fs::read(env!("CARGO_BIN_EXE_dolm-app")).unwrap();
+    for needle in [&b"registry-1.docker.io"[..], b"HF_HUB_CACHE", b"HF_TOKEN"] {
+        assert!(
+            !binary.windows(needle.len()).any(|w| w == needle),
+            "{} is in the binary",
+            String::from_utf8_lossy(needle)
+        );
+    }
 }

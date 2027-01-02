@@ -175,6 +175,11 @@ impl AppState {
         Ok(self.startup(None))
     }
 
+    /// A copy of the settings as they stand.
+    pub fn settings(&self) -> Settings {
+        lock(&self.settings).clone()
+    }
+
     /// A copy of the catalog as it stands, for work that runs elsewhere.
     pub fn catalog(&self) -> Catalog {
         lock(&self.catalog.0).clone()

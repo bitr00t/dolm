@@ -1,0 +1,9 @@
+error[E0277]: `SecretText` doesn't implement `std::fmt::Display`
+ --> tests/ui/fail/println_inline.rs:6:20
+  |
+6 |     eprintln!("got {text}");
+  |                    ^^^^^^ `SecretText` cannot be formatted with the default formatter
+  |
+  = help: the trait `std::fmt::Display` is not implemented for `SecretText`
+  = note: in format strings you may be able to use `{:?}` (or `{:#?}` for pretty-print) instead
+  = note: this error originates in the macro `$crate::format_args_nl` which comes from the expansion of the macro `eprintln` (in Nightly builds, run with -Z macro-backtrace for more info)

@@ -115,6 +115,8 @@ pub fn run(manifest: &Path, models_dir: &Path, args: Args) -> Result<ExitCode> {
         std::fs::write(path, serde_json::to_string_pretty(&report)? + "\n")
             .with_context(|| format!("writing {}", path.display()))?;
     }
+    #[cfg(feature = "leak-drill")]
+    crate::drill::leak(doc.text.expose());
     Ok(ExitCode::SUCCESS)
 }
 

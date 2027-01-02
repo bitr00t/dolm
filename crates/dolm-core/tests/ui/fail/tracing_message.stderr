@@ -1,0 +1,11 @@
+error[E0277]: `SecretText` doesn't implement `std::fmt::Display`
+ --> tests/ui/fail/tracing_message.rs:6:46
+  |
+6 |     tracing::warn!("could not translate {}", text);
+  |                                         --   ^^^^ `SecretText` cannot be formatted with the default formatter
+  |                                         |
+  |                                         required by this formatting parameter
+  |
+  = help: the trait `std::fmt::Display` is not implemented for `SecretText`
+  = note: in format strings you may be able to use `{:?}` (or `{:#?}` for pretty-print) instead
+  = note: this error originates in the macro `$crate::__macro_support::format_args` which comes from the expansion of the macro `tracing::warn` (in Nightly builds, run with -Z macro-backtrace for more info)

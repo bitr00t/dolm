@@ -586,3 +586,204 @@ remembered model all worked on the reference machine on the first try.
   can start from `app/e2e`.
 - The IPC surface is ten commands and two event permissions. That's the
   list to test against.
+
+## Phase 4: Confidentiality as a tested property
+
+### Built
+
+**User text has a type that won't go into a log.** `SecretText` in
+`dolm-core` has no `Display`, no `Serialize` and no `Deref` to `str`, and
+its `Debug` shows the length. A `trybuild` suite has one file for each way
+of getting it into a log line, eight in all, and each must fail to compile
+with the error stored next to it. The buffer gets zeroed when it's dropped,
+cleared or grown, and a test with an allocator that inspects every freed
+block checks that, in debug and in release.
+
+**The build refuses the network.** `deny.toml` bans HTTP, TLS, socket and
+DNS crates for every crate on the desktop targets, the app included, and
+names the two crates Tauri still brings (`tokio` without `net`, `dbus` on
+Linux) along with the one crate allowed to bring each. `clippy.toml` bans
+the `std::net` socket types and `std::process::Command`. Two tests read
+the finished binaries and check that llama.cpp's model downloader isn't
+linked in.
+
+**A checker and two leak suites.** `dolm-leakcheck` lists the TCP and UDP
+sockets of a process tree and scans every file under home and temp that
+changed since a given time for a marker, in UTF-8 and UTF-16LE. The CLI's
+leak test links it, the app's suite (`npm run leak`) calls it. Both
+translate a text with a random marker in it, and fail if the marker turns
+up in a file or in the output, or if the process holds a network socket.
+The app's suite checks the sockets twice: once after a start without
+WebDriver, with nothing allowed, and then during a job driven through
+WebDriver.
+
+**Drills for every run-time check.** A build with the `leak-drill` feature
+and `DOLM_LEAK_DRILL` set leaks on purpose: to a temp file, to standard
+error, over UDP, or into the webview's `localStorage`. Each run has to
+catch exactly its drill. For the static checks, CI adds `ureq` and a
+`TcpStream` and expects the bans and the lint to fail.
+
+**The copy and the window stay private on Windows.** The app writes the
+clipboard through Win32, with the formats that keep it out of the history
+and the cloud clipboard, and clears it after 30 seconds (a setting) if
+nothing else got copied since. Quitting clears it too. The window is
+created with content protection on, and a setting turns it off.
+
+**WebView2 gets switches of its own.** The app starts it with two of Edge's
+sign-in features and its proxy lookup off, after the first Windows run
+caught it calling Microsoft. More on that below.
+
+**CI has four jobs now**: the tests (with strace under the CLI), the
+end-to-end smoke test, the dependency bans with their drills, and the app's
+leak suite, once normally, once in a network namespace with only loopback
+and once per drill.
+
+**`THREAT_MODEL.md` is final.** It goes through the seven promises one at a
+time: how each is kept, what checks it and where the check stops.
+
+### Measured
+
+The reference machine as before, the ThinkPad P15 Gen 1 on Windows 11, with
+WebView2 159.0.4402.78. The real-model runs used Hy-MT2 7B Q4_K_M in
+release builds with CUDA, behind outbound block rules for `dolm.exe`,
+`dolm-app.exe` and `msedgewebview2.exe`.
+
+| Run | Build | Engine | Result |
+| --- | --- | --- | --- |
+| CLI leak test | release | mock | clean, 144 s |
+| CLI drills: disk, log, socket | debug, drills | mock | all three caught |
+| App leak suite | debug | mock | clean, 18 socket samples |
+| App drills: disk, log, socket, webview | debug, drills | mock | all four caught |
+| App leak suite, firewalled | release, CUDA | Hy-MT2 | clean, 206 socket samples |
+| CLI translation, firewalled | release, CUDA | Hy-MT2 | translated, 53.2 tok/s |
+| Clipboard test (`--ignored`) | debug | none | passed |
+
+Where the app's drills got caught:
+
+| Drill | Check | Where |
+| --- | --- | --- |
+| disk | disk | `%LOCALAPPDATA%\Temp\dolm-drill-<pid>.txt`, UTF-8 |
+| log | log | the app's standard error |
+| socket | job sockets | a UDP socket of `dolm-app.exe`, not there at start |
+| webview | disk | `EBWebView\Default\Local Storage\leveldb\000003.log` in a temp profile, UTF-8 |
+
+Behind the firewall, the CLI loaded the model in 2.0 s (32 of 32 layers,
+4.30 GiB) and turned "Der Mieter kann den Vertrag mit einer Frist von drei
+Monaten kündigen." into "The tenant can terminate the contract with a
+three-month notice period." The app's run translated the suite's 30
+paragraphs and kept the marker intact.
+
+By hand, with the clipboard history on: the copied translation pasted
+fine, didn't show up under Win+V, and was gone 30 seconds later. A word
+copied from Notepad in between stayed. Quitting right after a copy left
+the clipboard empty. A Win+Shift+S snip over the window came out black,
+and after switching the screen capture setting on it showed the window.
+
+### Decision
+
+**The app switches WebView2's features off itself.** The other option was
+to document the connection and tell people to add a firewall rule for
+`msedgewebview2.exe`. That rule hits every app that uses WebView2, and few
+people would add it. The switches work for everyone and a config test
+pins them. The firewall rule stays in the threat model as the way to be
+sure between two runs of the suite.
+
+### Findings
+
+**The first Windows run failed, and that's the suite working.** A few
+seconds after start, WebView2's browser process opened HTTPS connections
+to `substrate.office.com` and got a 401 back. It only happens with a
+Microsoft account signed in to Windows, and it carried none of dolm's text,
+because there wasn't any yet. The roadmap's line was that a release build
+can't open a socket. dolm's own code didn't, but the runtime under it did,
+and only a run-time check on the real platform could show that. Finding
+the cause took six rounds of scripts on the laptop: Chromium's network log
+didn't show the calls, Windows' ETW trace did (they go through WinINet),
+and switching off 325 of Edge's features and then fewer and fewer narrowed
+it down to `msOneAuthWAM` and `msForceOneAuthWAM`, which have to be off
+together. [`DESIGN_DECISIONS.md`](DESIGN_DECISIONS.md) has the details.
+
+**The clipboard had a bug only Windows could show.** The clipboard code
+only runs there, so CI never ran it, and the real-clipboard test failed on
+its first run: the timed clear never happened. The app read the
+clipboard's sequence number while it still had the clipboard open, and
+closing it counts as a change, so the clear always thought someone else
+had copied since. It reads the number after closing now.
+
+**Hy-MT2 leaves the marker alone.** The suite needs the marker to come
+through the translation unchanged, so one search covers both texts. With
+the mock that's given. The real model kept it too, so the real-model run
+needs no check of its own.
+
+**WebDriver runs get a temporary WebView2 profile.** `msedgedriver` points
+WebView2 at a new profile in a temp folder. So on Windows the translating
+run checks a fresh profile, not the app's own one under
+`%LOCALAPPDATA%\io.github.bitr00t.dolm`. The scan covers temp, and the
+webview drill showed it sees what lands there: the `localStorage` entry
+sat in LevelDB's log file in plain bytes. On Linux, WebKitGTK uses the
+app's own profile under WebDriver.
+
+**The suite leaked its own marker once.** In the pull request, CI's log
+drill failed because the disk check found the marker too, in files under
+`~/actions-runner/extracted/_diag`. The suite had echoed the app's output,
+the drill's line included, and the runner keeps the log of every step in
+files under home. Earlier runs had passed, presumably because the runner
+hadn't written those files yet when the scan ran. The suite now blanks the
+marker out of what it prints and checks the real output itself.
+
+**The MSVC linker drops llama.cpp's downloader as well.** Both binary
+tests pass on Windows, so it's not a quirk of the GNU linker.
+
+**The scan is the slow part.** The CLI's leak test takes over two minutes
+on the laptop, most of it reading every file in the home folder that
+changed during the run.
+
+### Verified
+
+- 176 Rust tests pass on Linux. On the reference machine,
+  `cargo test --release --workspace` passed all 172 it ran before the
+  WebView2 fix, which added one more, and the real-clipboard test passed
+  with `--ignored`.
+- The compile-fail suite passes on Linux and Windows with the same stored
+  errors.
+- 30 Vitest tests pass, and `svelte-check` reports no errors and no
+  warnings.
+- CI passes all four jobs, including the run without a network and the
+  four drills, and the bans and the lint fail on their two drills.
+- Every commit of the phase builds, passes `cargo fmt --check`, passes
+  clippy with warnings denied on both feature sets and with the drills, and
+  passes its tests on its own. The crates other than `dolm-app` still build
+  on Rust 1.88.
+
+### Deliberately not done
+
+- **No trace of every socket call for the app.** strace under WebKit needs
+  the same loopback exception as the sampling, and ETW on Windows needs an
+  administrator. The app relies on sampling and the network-free runs.
+- **No private clipboard on Linux and macOS.** Neither has a standard way
+  to keep a copy out of a clipboard manager.
+- **No override for an unlisted model.** Adding it to `models.toml` is the
+  way.
+- **The test variables stay in release builds.** `DOLM_ENGINE`,
+  `DOLM_CONFIG_DIR` and `DOLM_MODELS_DIR` expose no text, and the leak suite
+  needs them to run a real model in a release build. `DOLM_LEAK_DRILL` only
+  exists in drill builds, and a test checks that.
+- **No scan outside home and temp**, of swap or of VRAM. The threat model
+  names each.
+- **No tests on macOS.** Its webview has no WebDriver, as in Phase 3.
+
+### Notes for Phase 5
+
+- A term base can be as confidential as the text: client names, product
+  names, the words of a deal. Decide where glossaries live and say so in
+  the threat model. If they're files the user keeps, the leak suite should
+  put its marker into a glossary entry and check that it turns up in the
+  glossary file and nowhere else.
+- Terms go into the prompt for Hy-MT2's terminology template. Keep them in
+  `SecretText` as far as they go, and watch the count of `expose()` call
+  sites (27 today).
+- Highlighting term violations happens in the webview. Nothing new may go
+  to `localStorage` or any other webview storage.
+- WebView2 updates itself. Run the Windows leak suite again after an
+  update (the last clean run was on 159.0.4402.78).
+- New IPC commands go on the list the IPC tests walk.

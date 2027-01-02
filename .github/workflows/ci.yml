@@ -31,11 +31,12 @@ jobs:
           cache: npm
           cache-dependency-path: app/package-lock.json
 
-      # What Tauri needs on Linux to build the window.
+      # What Tauri needs on Linux to build the window, and strace, which the
+      # CLI's leak tests use to watch for sockets.
       - name: System libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev librsvg2-dev
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev librsvg2-dev strace
 
       - name: Formatting
         run: cargo fmt --check
@@ -65,6 +66,9 @@ jobs:
       - name: Clippy without the llama.cpp backend
         run: cargo clippy -p dolm-cli -p dolm-app --no-default-features --all-targets
 
+      - name: Clippy with the leak drills built in
+        run: cargo clippy -p dolm-cli -p dolm-app --no-default-features --all-targets --features dolm-cli/leak-drill,dolm-app/leak-drill
+
       - name: Build the tiny test model
         working-directory: lab
         run: uv run make_tiny_model.py ../target/tiny.gguf
@@ -73,6 +77,16 @@ jobs:
         run: cargo test --workspace
         env:
           DOLM_TINY_MODEL: ${{ github.workspace }}/target/tiny.gguf
+
+      # The optimizer is allowed to drop writes to memory that's about to be
+      # freed. zeroize says it won't; this checks it on a release build.
+      - name: Zeroizing in a release build
+        run: cargo test --release -p dolm-core --test zeroize
+
+      # The CLI's leak tests again, this time against a build that leaks on
+      # purpose. Each drill has to be caught, or the checks prove nothing.
+      - name: Leak drills (CLI)
+        run: cargo test -p dolm-cli --no-default-features --features leak-drill --test leak
 
       # The lab's own tests: test set selection, scoring without COMET, and
       # the results table. The COMET group (PyTorch) isn't installed here.
@@ -121,3 +135,115 @@ jobs:
       - name: Smoke test
         working-directory: app
         run: xvfb-run -a npm run e2e
+
+  deny:
+    name: no network crates
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: cargo-deny
+        run: cargo install cargo-deny --version 0.22.3 --locked
+
+      - name: Dependency bans
+        run: cargo deny check bans sources
+
+      # The same check against a tree that breaks the rule. If this passes,
+      # the bans above don't bite.
+      - name: Dependency bans drill
+        run: |
+          cargo add -p dolm-core ureq
+          if cargo deny check bans 2> deny.log; then
+            cat deny.log
+            echo "::error::cargo-deny let an HTTP client through"
+            exit 1
+          fi
+          grep -q "ureq" deny.log
+          git checkout -- crates/dolm-core/Cargo.toml Cargo.lock
+
+      # And the lints that cover the standard library: a socket in dolm's
+      # own code has to fail clippy.
+      - name: Socket lint drill
+        run: |
+          echo 'pub fn drill() { let _ = std::net::TcpStream::connect("192.0.2.1:9"); }' >> crates/dolm-core/src/lib.rs
+          if cargo clippy -p dolm-core 2> clippy.log; then
+            cat clippy.log
+            echo "::error::clippy let a socket through"
+            exit 1
+          fi
+          grep -q "use of a disallowed type" clippy.log
+          git checkout -- crates/dolm-core/src/lib.rs
+
+  leak:
+    name: leak suite
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev librsvg2-dev xvfb strace
+          sudo apt-get install -y webkitgtk-webdriver || sudo apt-get install -y webkit2gtk-driver
+          command -v WebKitWebDriver
+
+      - name: tauri-driver
+        run: cargo install tauri-driver --version 2.2.0 --locked
+
+      - name: UI install
+        working-directory: app
+        run: npm ci
+
+      - name: Build the app and the checker
+        working-directory: app
+        run: |
+          npx tauri build --debug --no-bundle -- --no-default-features
+          cargo build -p dolm-leakcheck
+          cargo test --no-run -p dolm-cli --no-default-features --test leak
+
+      - name: Leak suite
+        working-directory: app
+        run: xvfb-run -a npm run leak
+
+      # The same run in a network namespace that has nothing but loopback.
+      # Anything that needs the network at start or during a job fails
+      # here. sudo is for the namespace; the app runs as the normal user.
+      - name: Leak suite without a network
+        working-directory: app
+        run: |
+          sudo unshare -n env "PATH=$PATH" "HOME=$HOME" "AS=$USER" sh -c \
+            'ip link set lo up && exec sudo -E -u "$AS" env "PATH=$PATH" "HOME=$HOME" xvfb-run -a npm run leak'
+
+      - name: CLI without a network
+        run: |
+          sudo unshare -n env "PATH=$PATH" "HOME=$HOME" "AS=$USER" sh -c \
+            'ip link set lo up && exec sudo -E -u "$AS" env "PATH=$PATH" "HOME=$HOME" cargo test --offline -p dolm-cli --no-default-features --test leak'
+
+      # A build that leaks on purpose, once for each way out. Each run has to
+      # catch its drill and only that one.
+      - name: Build the app with the drills
+        working-directory: app
+        run: npx tauri build --debug --no-bundle --features leak-drill -- --no-default-features
+
+      - name: Leak drills (app)
+        working-directory: app
+        run: |
+          for drill in disk log socket webview; do
+            xvfb-run -a npm run leak -- --expect "$drill"
+          done

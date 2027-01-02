@@ -1,0 +1,76 @@
+# What may be in dolm's dependency tree at all. `cargo deny check bans
+# sources` runs in CI; see "No network" in docs/THREAT_MODEL.md.
+#
+# The rule: no crate in the workspace may pull in an HTTP client, a TLS
+# stack, a socket or async I/O library, or a resolver. The app is the one
+# place where a few of them show up, because Tauri brings them. Each of
+# those is listed below with the crate that's allowed to bring it and why
+# that's safe.
+
+[graph]
+# The desktop targets dolm builds for. Tauri's mobile dependencies (reqwest,
+# among others) only exist for Android and iOS, so leaving those targets
+# out is what keeps them out of the check, and out of the build.
+targets = [
+    "x86_64-pc-windows-msvc",
+    "x86_64-unknown-linux-gnu",
+    "aarch64-apple-darwin",
+]
+
+[bans]
+multiple-versions = "allow"
+wildcards = "allow"
+deny = [
+    # HTTP clients and servers.
+    { crate = "reqwest", reason = "HTTP client" },
+    { crate = "hyper", reason = "HTTP client and server" },
+    { crate = "hyper-util", reason = "HTTP client and server" },
+    { crate = "h2", reason = "HTTP/2" },
+    { crate = "h3", reason = "HTTP/3" },
+    { crate = "ureq", reason = "HTTP client" },
+    { crate = "isahc", reason = "HTTP client" },
+    { crate = "attohttpc", reason = "HTTP client" },
+    { crate = "surf", reason = "HTTP client" },
+    { crate = "curl", reason = "HTTP client" },
+    { crate = "curl-sys", reason = "libcurl" },
+    { crate = "tiny_http", reason = "HTTP server" },
+    { crate = "axum", reason = "HTTP server" },
+    { crate = "actix-web", reason = "HTTP server" },
+    { crate = "warp", reason = "HTTP server" },
+    { crate = "tungstenite", reason = "WebSocket" },
+    { crate = "tokio-tungstenite", reason = "WebSocket" },
+    # TLS: nothing that doesn't talk to a network needs it.
+    { crate = "native-tls", reason = "TLS" },
+    { crate = "openssl", reason = "TLS" },
+    { crate = "openssl-sys", reason = "TLS" },
+    { crate = "rustls", reason = "TLS" },
+    { crate = "tokio-rustls", reason = "TLS" },
+    # Sockets, QUIC, name resolution.
+    { crate = "socket2", reason = "raw sockets" },
+    { crate = "mio", reason = "socket I/O" },
+    { crate = "quinn", reason = "QUIC" },
+    { crate = "hickory-resolver", reason = "DNS" },
+    { crate = "trust-dns-resolver", reason = "DNS" },
+    { crate = "async-std", reason = "async runtime with networking" },
+    { crate = "smol", reason = "async runtime with networking" },
+
+    # The app's exceptions.
+    #
+    # Tauri runs its commands on tokio. Only Tauri may bring it, and the
+    # feature ban below keeps tokio's networking out.
+    { crate = "tokio", wrappers = ["tauri"], reason = "async runtime; allowed for Tauri without its net feature" },
+    # On Linux the window library talks to the session D-Bus, a local
+    # socket, for menus and the like. Only tao may bring it.
+    { crate = "dbus", wrappers = ["tao"], reason = "local session bus; allowed for tao on Linux" },
+    { crate = "libdbus-sys", wrappers = ["dbus"], reason = "local session bus; allowed for dbus" },
+]
+
+# Tokio's `net` feature is its TCP, UDP and Unix socket support.
+[[bans.features]]
+crate = "tokio"
+deny = ["net"]
+
+[sources]
+# Everything comes from crates.io. No git dependencies, no other registry.
+unknown-registry = "deny"
+unknown-git = "deny"

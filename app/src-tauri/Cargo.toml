@@ -21,6 +21,8 @@ path = "src/main.rs"
 default = ["llama"]
 llama = ["dolm-engine/llama"]
 cuda = ["llama", "dolm-engine/cuda"]
+# Deliberate leaks for the leak suite's own tests. Never in a real build.
+leak-drill = []
 
 [build-dependencies]
 tauri-build = { version = "2.8.1", features = [] }
@@ -34,6 +36,14 @@ serde = { version = "1.0.230", features = ["derive"] }
 tauri = { version = "2.13.1", features = [] }
 toml = "1.2.3"
 whatlang = "0.18.0"
+zeroize = { version = "1.9.2", default-features = false, features = ["alloc"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+] }
 
 [dev-dependencies]
 serde_json = "1.0.157"

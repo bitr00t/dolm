@@ -1,15 +1,22 @@
 use std::fmt;
 
+use zeroize::Zeroize;
+
 /// User text: the source a person typed or pasted, or the translation of it.
 ///
-/// `SecretText` is a plain `String` with two things taken away. Its `Debug`
+/// `SecretText` is a plain `String` with three things changed. Its `Debug`
 /// output shows the length and nothing else, and it has no `Display` at all.
 /// So `{:?}` in a log line can't leak the content, and `{}` doesn't compile.
 /// Getting at the text takes a call to [`SecretText::expose`], which is easy
-/// to search for and easy to spot in review.
+/// to search for and easy to spot in review. And its memory gets overwritten
+/// with zeros when it's dropped or cleared, including the old buffer each
+/// time it grows.
 ///
-/// This type doesn't zero its memory yet. That's Phase 4's job, together with
-/// the tests that prove the rest of the confidentiality story.
+/// The zeroing covers this buffer only. A copy made through [`expose`] or
+/// [`into_exposed`] is an ordinary `String` and gets freed like one.
+///
+/// [`expose`]: SecretText::expose
+/// [`into_exposed`]: SecretText::into_exposed
 #[derive(Default, PartialEq, Eq)]
 pub struct SecretText(String);
 
@@ -24,13 +31,29 @@ impl SecretText {
         &self.0
     }
 
-    /// Take the text out of the wrapper.
-    pub fn into_exposed(self) -> String {
-        self.0
+    /// Take the text out of the wrapper. What comes back is a plain `String`
+    /// that won't be zeroed; the wrapper itself is left empty.
+    pub fn into_exposed(mut self) -> String {
+        std::mem::take(&mut self.0)
     }
 
+    /// Append text. When the buffer is full, the text moves to a bigger one
+    /// and the old one is zeroed first, instead of being handed back to the
+    /// allocator with the text still in it, as `String::push_str` would.
     pub fn push_str(&mut self, s: &str) {
+        let needed = self.0.len() + s.len();
+        if needed > self.0.capacity() {
+            let mut grown = String::with_capacity(needed.max(2 * self.0.capacity()));
+            grown.push_str(&self.0);
+            std::mem::swap(&mut self.0, &mut grown);
+            grown.zeroize();
+        }
         self.0.push_str(s);
+    }
+
+    /// Empty the text and zero the buffer. The capacity stays.
+    pub fn clear(&mut self) {
+        self.0.zeroize();
     }
 
     pub fn len(&self) -> usize {
@@ -39,6 +62,12 @@ impl SecretText {
 
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
+    }
+}
+
+impl Drop for SecretText {
+    fn drop(&mut self) {
+        self.0.zeroize();
     }
 }
 
@@ -78,5 +107,27 @@ mod tests {
         assert_eq!(s.expose(), "Hallo, Welt");
         assert_eq!(s.len(), 11);
         assert_eq!(s.into_exposed(), "Hallo, Welt");
+    }
+
+    #[test]
+    fn clear_empties_and_keeps_the_room() {
+        let mut s = SecretText::new(String::with_capacity(64));
+        s.push_str("Vertraulich");
+        s.clear();
+        assert!(s.is_empty());
+        assert_eq!(s.expose(), "");
+        assert!(s.0.capacity() >= 64);
+        s.push_str("neu");
+        assert_eq!(s.expose(), "neu");
+    }
+
+    #[test]
+    fn growing_keeps_the_text() {
+        let mut s = SecretText::default();
+        for i in 0..100 {
+            s.push_str(&i.to_string());
+        }
+        let expected: String = (0..100).map(|i| i.to_string()).collect();
+        assert_eq!(s.expose(), expected);
     }
 }

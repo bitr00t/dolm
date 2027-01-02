@@ -26,6 +26,8 @@
     contextTokens: settings['context-tokens'],
     detect: settings.detect,
     theme: settings.theme,
+    clipboardClear: settings['clipboard-clear-seconds'],
+    screenCapture: settings['screen-capture'],
   });
   let error = $state<string | null>(null);
   let importing = $state<{ id: string; fraction: number } | null>(null);
@@ -57,6 +59,8 @@
         'context-tokens': Number(draft.contextTokens),
         detect: draft.detect,
         theme: draft.theme,
+        'clipboard-clear-seconds': Number(draft.clipboardClear),
+        'screen-capture': draft.screenCapture,
       });
       dialog.close();
     } catch (err) {
@@ -111,6 +115,22 @@
         <option value="dark">Dark</option>
       </select>
     </label>
+
+    <h3>Privacy</h3>
+    <label>
+      Clear a copied translation after (seconds)
+      <input type="number" min="0" max="3600" step="5" bind:value={draft.clipboardClear} />
+    </label>
+    <p class="hint">
+      Windows only, where the copy also stays out of the clipboard history and the cloud clipboard. 0 keeps
+      it.
+    </p>
+
+    <label class="toggle">
+      <input type="checkbox" bind:checked={draft.screenCapture} />
+      Let screenshots and screen sharing see the window
+    </label>
+    <p class="hint">Windows and macOS. Leave it off unless you need a screenshot of the app.</p>
 
     <h3>Models</h3>
     <table>

@@ -218,6 +218,8 @@ fn run(loader: impl Loader, rx: mpsc::Receiver<Message>, shared: &Shared) {
             Message::Translate { id, job, mut sink } => {
                 let cancel = lock(&shared.tokens).get(&id).cloned().unwrap_or_default();
                 lock(&shared.status).job = Some(id);
+                #[cfg(feature = "leak-drill")]
+                let drill = crate::drill::Drill::start(job.text.expose());
                 let event = match engine.as_deref_mut() {
                     Some(engine) => translate(engine, &job, &cancel, &mut sink),
                     None => JobEvent::Failed {
@@ -232,6 +234,8 @@ fn run(loader: impl Loader, rx: mpsc::Receiver<Message>, shared: &Shared) {
                     }
                 }
                 lock(&shared.tokens).remove(&id);
+                #[cfg(feature = "leak-drill")]
+                drill.finish(job.text.expose());
                 sink(event);
             }
         }

@@ -1,0 +1,10 @@
+error[E0277]: `SecretText` doesn't implement `std::fmt::Display`
+ --> tests/ui/fail/format_display.rs:6:43
+  |
+6 |     let _line = format!("translated: {}", text);
+  |                                      --   ^^^^ `SecretText` cannot be formatted with the default formatter
+  |                                      |
+  |                                      required by this formatting parameter
+  |
+  = help: the trait `std::fmt::Display` is not implemented for `SecretText`
+  = note: in format strings you may be able to use `{:?}` (or `{:#?}` for pretty-print) instead

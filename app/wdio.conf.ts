@@ -8,7 +8,10 @@
 // Every run gets a throwaway settings directory. Without DOLM_E2E_MODEL it
 // runs the smoke spec on the mock engine. With it, it runs the latency spec
 // on that model: a model id from models.toml, found in DOLM_MODELS_DIR, or
-// `mock` to try the spec itself without a GPU.
+// `mock` to try the spec itself without a GPU. DOLM_E2E_SPEC names another
+// spec instead; `e2e/leak.mjs` uses that for the leak suite, and brings its
+// own settings directory in DOLM_E2E_CONFIG_DIR, because it looks through
+// that directory after the app has gone.
 
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -22,7 +25,8 @@ const targetDir = process.env.CARGO_TARGET_DIR ?? path.join(here, '..', 'target'
 const application = process.env.DOLM_APP ?? path.join(targetDir, 'debug', `dolm-app${exe}`);
 
 const realModel = process.env.DOLM_E2E_MODEL;
-const configDir = mkdtempSync(path.join(tmpdir(), 'dolm-e2e-'));
+const ownConfigDir = !process.env.DOLM_E2E_CONFIG_DIR;
+const configDir = process.env.DOLM_E2E_CONFIG_DIR ?? mkdtempSync(path.join(tmpdir(), 'dolm-e2e-'));
 
 // tauri-driver passes its environment on to the app.
 process.env.DOLM_CONFIG_DIR = configDir;
@@ -41,7 +45,13 @@ export const config: WebdriverIO.Config = {
   runner: 'local',
   hostname: '127.0.0.1',
   port: 4444,
-  specs: [realModel ? './e2e/latency.e2e.ts' : './e2e/smoke.e2e.ts'],
+  specs: [
+    process.env.DOLM_E2E_SPEC
+      ? `./e2e/${process.env.DOLM_E2E_SPEC}.e2e.ts`
+      : realModel
+        ? './e2e/latency.e2e.ts'
+        : './e2e/smoke.e2e.ts',
+  ],
   maxInstances: 1,
   capabilities: [
     {
@@ -66,6 +76,6 @@ export const config: WebdriverIO.Config = {
   },
 
   onComplete() {
-    rmSync(configDir, { recursive: true, force: true });
+    if (ownConfigDir) rmSync(configDir, { recursive: true, force: true });
   },
 };

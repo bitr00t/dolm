@@ -5,6 +5,8 @@
 //! app arrives in Phase 3 and uses the same crates underneath.
 
 mod bench;
+#[cfg(feature = "leak-drill")]
+mod drill;
 #[cfg(feature = "llama")]
 mod load;
 mod models;

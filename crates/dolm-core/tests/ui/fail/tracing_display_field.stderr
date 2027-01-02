@@ -1,0 +1,38 @@
+error[E0277]: `SecretText` doesn't implement `std::fmt::Display`
+ --> tests/ui/fail/tracing_display_field.rs:6:5
+  |
+6 |     tracing::info!(text = %text, "translated");
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |     |
+  |     the trait `std::fmt::Display` is not implemented for `SecretText`
+  |     required by a bound introduced by this call
+  |
+  = note: required for `&SecretText` to implement `std::fmt::Display`
+note: required by a bound in `display`
+ --> $CARGO/tracing-core-$VERSION/src/field.rs
+  |
+  | pub fn display<T>(t: T) -> DisplayValue<T>
+  | where
+  |     T: fmt::Display,
+  |        ^^^^^^^^^^^^ required by this bound in `display`
+  = note: this error originates in the macro `$crate::valueset_all` which comes from the expansion of the macro `tracing::info` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `SecretText` doesn't implement `std::fmt::Display`
+ --> tests/ui/fail/tracing_display_field.rs:6:5
+  |
+6 |     tracing::info!(text = %text, "translated");
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `std::fmt::Display` is not implemented for `SecretText`
+  |
+help: the trait `Value` is conditionally implemented for `DisplayValue<T>`
+ --> $CARGO/tracing-core-$VERSION/src/field.rs
+  |
+  | / impl<T> Value for DisplayValue<T>
+  | | where
+  | |     T: fmt::Display,
+  | |________------------^
+  |          |
+  |          unsatisfied requirement introduced here: `&SecretText: std::fmt::Display`
+  = note: required for `&SecretText` to implement `std::fmt::Display`
+  = note: required for `DisplayValue<&SecretText>` to implement `Value`
+  = note: required for the cast from `&DisplayValue<&SecretText>` to `&dyn Value`
+  = note: this error originates in the macro `$crate::valueset_all` which comes from the expansion of the macro `tracing::info` (in Nightly builds, run with -Z macro-backtrace for more info)
