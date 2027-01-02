@@ -1002,3 +1002,122 @@ scan covers temp, so the check holds, but the profile it looked at was
 brand new, never one with months of use behind it. Since dolm never
 calls the storage APIs, that shouldn't matter, and the threat model lists
 it anyway. [`CHECKPOINT.md`](CHECKPOINT.md) has the numbers.
+
+## Phase 5
+
+### New dependencies
+
+- `roxmltree` (0.21) in the new `dolm-glossary` crate, for TBX. It reads
+  XML into a tree and does nothing else. It never fetches an external DTD
+  or entity, and its only dependency is `memchr`, already in the tree.
+- No CSV crate. The format a glossary needs (a header, a guessed
+  separator, RFC 4180 quotes, comment lines) takes about 100 lines.
+
+### A crate for the glossary
+
+The glossary touches the CLI, the pipeline and the app, and it's the first
+thing in dolm that reads a file format somebody else defined. It gets a
+crate of its own, with no knowledge of engines or prompts: it loads a file
+and answers "which terms are in this text, and where". The pipeline decides
+what to do with the answer.
+
+### Entries work both ways, and every listed term counts
+
+A term base describes concepts, not directions, so one entry serves German
+to English and back. The first term per language is the one dolm asks
+for and pins. The others are accepted by the check, because a company
+that lists "NDA" next to "non-disclosure agreement" is fine with either.
+The price is that a glossary can't say "accept this, but never ask for
+it" beyond the order. No real glossary has needed that yet.
+
+### Word rules, not a stemmer
+
+A proper German lemmatizer needs a dictionary, and a dictionary is a large
+download that dolm would have to pin and ship. The rules dolm uses instead
+fit on a page: a list of endings per language, a rule for adjectives and one
+for compounds. [`GLOSSARY.md`](GLOSSARY.md) lists them with what they miss.
+Umlaut plurals are the biggest gap. A user can close it for one term by
+listing the plural as a second form, which a stemmer wouldn't let them do
+for its own mistakes.
+
+Compounds count only in translations. "Mietvertrag" in a translation shows
+the model used "Vertrag"; "Kündigungsfrist" in a source doesn't mean the
+writer wants the glossary's "Frist" on its own.
+
+### Terms go to the prompt only where the model has a slot
+
+Hy-MT2's model card gives a prompt for terms. TranslateGemma's doesn't,
+and making one up for it would be guessing at a format it wasn't trained
+on. So Hy-MT2 gets the terms each chunk uses, at most 32 of them, in its
+own template, and the golden fixtures pin that prompt like the others.
+TranslateGemma gets no terms, and the check and the pinning are all it has.
+
+Hy-MT2's prompt for terms has no room for context. A chunk that uses
+glossary terms goes without the text before it; context is off by default
+since Phase 2 anyway.
+
+### The check runs for every model
+
+Whether or not the model saw the terms, every unit's translation gets
+checked. `term-missing` means the source uses an entry and the translation
+has none of its terms. `term-inconsistent` means the document switched
+between accepted terms of one entry. The check runs on the text with
+protected spans taken out, so a URL that happens to hold a term doesn't
+count. Warnings name the entry by its line in the glossary file, never by
+its terms, for the same reason they never quote the text.
+
+### A missed term gets pinned, not asked for again
+
+Decoding is greedy, so asking the same model the same question gives the
+same answer. A retry with a stronger prompt would only work for Hy-MT2.
+Pinning works for any model: the source term goes to the model as a
+placeholder, the same way a URL does, and comes back as the glossary's
+preferred target term. The cost is grammar. A pinned term stays in the
+form the glossary writes it, so a German plural or genitive comes out
+wrong, and the model may build the sentence around a placeholder a little
+awkwardly. That's why it's off by default: `--pin-missed` in the CLI, a
+setting in the app, and a button per flagged paragraph there.
+
+### The app retries one paragraph
+
+The app's retry sends the whole source again with the flagged paragraph's
+range, and the pipeline translates only the unit that starts and ends
+there. The UI replaces that paragraph's translation and its flags and
+leaves the rest alone. Nothing else runs, so a fix to one paragraph costs
+one paragraph. Without a glossary in the settings, the button doesn't show.
+
+### Flag offsets in the app are UTF-16
+
+The app used to send flag positions as byte offsets and slice the source
+with them in JavaScript, which counts UTF-16 units. Any "ü" before a flag
+shifted its excerpt. Flags and units now cross the IPC boundary as UTF-16
+offsets, and the worker converts them back for a retry.
+
+### Terms aren't SecretText
+
+The Phase 4 notes asked to keep terms in `SecretText` as far as they go.
+They go everywhere: the matcher walks every term of every entry for each
+unit, char by char, and the prompt and the pin need them as plain strings.
+Wrapping them would only have moved `expose()` into the inner loop. So
+terms are plain `String`s in types whose `Debug` shows counts, not text
+(`Entry`, `Glossary`, `Term`, `Pin`), and no error or warning prints one.
+The compile-fail suite doesn't cover them; review and the leak suites do.
+Phase 5 added five `expose()` call sites, for 32 in all.
+
+### The leak suites carry a glossary
+
+A glossary is a new way for text to travel: from a file, through the
+prompt, back out in a flag. Both leak suites now run with a glossary that
+holds the marker as a term, with pinning on, and the app's spec checks
+that the glossary actually shaped the translation. The file is dated before
+the run, because the scan flags every changed file that holds the marker,
+and this one is the user's own.
+
+### The lab checks terms its own way
+
+The lab doesn't trust dolm's check to grade dolm. `phase5.py` counts a term
+as kept when any of its target forms appears in the translation as a plain
+substring, ignoring case. That's looser than dolm's rules, and the table
+shows where the two disagree. Two German test segments hold terms dolm
+can't see in the source, so the known misses show up in the numbers
+instead of only in this file.

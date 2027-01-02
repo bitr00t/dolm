@@ -94,6 +94,13 @@ the home and temp directories that changed meanwhile.
 [`docs/THREAT_MODEL.md`](../../docs/THREAT_MODEL.md) explains what that
 proves and what it doesn't.
 
+The settings it starts the app with name a glossary that holds the marker
+as a term, with "pin missed terms" on, so the terms take the same paths as
+the text. The glossary is written before the run starts and dated a minute
+back, because it's the user's file and dolm only reads it. The spec checks
+that the translation has the glossary's "Mieter" for "tenant", so a
+glossary that silently didn't load would fail the run.
+
 It needs the app and the checker built:
 
 ```powershell

@@ -18,7 +18,7 @@ runs a language model on your own machine and nowhere else.
 | 2     | Long texts: segmentation, placeholders, token budget                       | done        |
 | 3     | The desktop app (Tauri 2, Svelte 5)                                        | done        |
 | 4     | Confidentiality as a tested property                                       | done        |
-| 5     | Terminology and consistency                                                |             |
+| 5     | Terminology and consistency                                                | in progress |
 | 6     | Documents and the encrypted history                                        |             |
 | 7     | Packaging and the writeup                                                  |             |
 
@@ -137,6 +137,12 @@ In Markdown output, a line the model starts with something that reads as a
 list or a heading, such as "14. Januar", gets a backslash (`14\.`) so the
 paragraph stays a paragraph. Rendered Markdown doesn't show it.
 
+`--glossary` takes a CSV or TBX file of house terms. Hy-MT2 gets the terms
+each chunk uses in its prompt, every model's translation gets checked for
+them, and `--pin-missed` translates a paragraph that missed one again with
+the term pinned. [`docs/GLOSSARY.md`](docs/GLOSSARY.md) has the file format,
+the matching rules and what they miss.
+
 `--model mock` swaps in a fake engine that needs no model file, which is handy
 for trying the command line out.
 
@@ -179,11 +185,17 @@ or the app crate won't compile.
 The app keeps a small `settings.toml` in its config directory
 (`%APPDATA%\io.github.bitr00t.dolm` on Windows). It holds the model, the
 models directory, GPU layers, the context size, the default direction, the
-theme and the two privacy settings below, and never any text. Models live in `models` in the app's data
-directory unless the settings dialog names another one, such as the
-`models` folder the CLI uses. The dialog can also check a model file the
-way `dolm models import` does. The app switches models only when you press
+theme, the glossary file and the two privacy settings below, and never any
+text. Models live in `models` in the app's data directory unless the
+settings dialog names another one, such as the `models` folder the CLI
+uses. The dialog can also check a model file the way `dolm models import`
+does. The app switches models only when you press
 Load, and it never keeps two in memory.
+
+With a glossary set, the list under the translation names each missed term,
+a click on a flag selects that paragraph's translation, and "Pin terms and
+retry" translates just that paragraph again with the missed terms pinned.
+The app reads the glossary file for every job and never writes to it.
 
 On Windows, Copy keeps the translation out of the clipboard history (Win+V)
 and the cloud clipboard, and clears the clipboard again after 30 seconds if

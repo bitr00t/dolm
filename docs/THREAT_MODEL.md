@@ -12,6 +12,15 @@ plainly, what it doesn't.
 Those are the assets. Everything else (model files, settings, the manifest) is
 public or replaceable.
 
+**The glossary** sits in between. It's a file the user owns and keeps where
+they like, so it's theirs to protect at rest, but its terms can be as
+confidential as the text: client names, product names, the words of a deal.
+dolm treats them like the text while it has them. It reads the file and
+never writes it, the terms stay out of `Debug` output, and warnings name an
+entry by its line in the file, never by its terms. The app's settings keep
+the file's path, not its contents. The window shows a flagged term next to
+its flag, the way it shows the text, and keeps it in no webview storage.
+
 ## The promise
 
 When dolm translates a text, that text and its translation:
@@ -141,11 +150,14 @@ text. The app writes `settings.toml`, whose fields can't hold text (a test
 lists every key), and the stamps. dolm doesn't use the webview's storage.
 
 **What checks it.** Both leak suites put a random marker (`qz` and 14
-letters) into the text they translate. The model passes it through into the
+letters) into the text they translate, and into a glossary entry, so the
+terms go through the prompt, the check and the pinned retry with it. The model passes it through into the
 translation, and the test checks that it did, so one search covers source
 and translation. After the run, `dolm-leakcheck scan` reads every file under
 the home and temp directories that changed since the run started, and looks
-for the marker as UTF-8 and UTF-16LE, ignoring case. On Windows that covers
+for the marker as UTF-8 and UTF-16LE, ignoring case. The glossary file was
+written before that and gets an older timestamp, since it's the user's own
+file and dolm only reads it. On Windows that covers
 `%APPDATA%` and `%LOCALAPPDATA%`, and with it the WebView2 profile in
 `%LOCALAPPDATA%\io.github.bitr00t.dolm\EBWebView`. Under WebDriver,
 `msedgedriver` gives WebView2 a new profile in a temp folder instead, and
@@ -200,7 +212,7 @@ standard output and standard error.
 log check catches it.
 
 **Where it stops.** The compile-fail suite covers the type, not what code
-does after `expose()`. There are 27 such call sites today, and past them the
+does after `expose()`. There are 32 such call sites today, and past them the
 text is an ordinary `str` that any `println!` could print. The pipeline has
 to work on plain strings, so that can't go away. Review and the run-time
 check are the backstop, and the run-time check only sees the paths the test
