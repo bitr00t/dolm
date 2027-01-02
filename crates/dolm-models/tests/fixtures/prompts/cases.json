@@ -85,6 +85,36 @@
       "source": "de",
       "target": "en",
       "text": "\u001f  Viele Grüße aus München.\n\n  "
+    },
+    {
+      "name": "hy_mt2_terms_de_en",
+      "family": "hy-mt2",
+      "source": "de",
+      "target": "en",
+      "terms": [
+        [
+          "Mieter",
+          "lessee"
+        ],
+        [
+          "Kündigungsfrist",
+          "notice period"
+        ]
+      ],
+      "text": "Der Mieter kann den Vertrag unter Einhaltung der Kündigungsfrist kündigen."
+    },
+    {
+      "name": "hy_mt2_terms_en_de",
+      "family": "hy-mt2",
+      "source": "en",
+      "target": "de",
+      "terms": [
+        [
+          "lease",
+          "Mietvertrag"
+        ]
+      ],
+      "text": "The tenant may terminate the lease with three months' notice."
     }
   ]
 }

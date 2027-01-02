@@ -57,6 +57,26 @@ impl fmt::Debug for Part {
     }
 }
 
+/// A glossary term for the prompt: how the source says it and how the
+/// translation must. It comes from the user's term base, so `Debug` hides
+/// it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Term {
+    pub source: String,
+    pub target: String,
+}
+
+impl fmt::Debug for Term {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "Term({} -> {} bytes)",
+            self.source.len(),
+            self.target.len()
+        )
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Prompt {
     parts: Vec<Part>,
@@ -87,6 +107,10 @@ pub enum PromptError {
     Empty,
     #[error("the {0} prompt format has no place for context")]
     NoContext(&'static str),
+    #[error("the {0} prompt format has no place for glossary terms")]
+    NoTerms(&'static str),
+    #[error("a prompt can carry context or glossary terms, not both")]
+    TermsAndContext,
 }
 
 /// Facts about a family that the engine needs alongside the prompt.
@@ -106,6 +130,8 @@ pub struct FormatSpec {
     /// Whether the prompt can carry text that comes before the one to
     /// translate, for the model to read but not translate.
     pub takes_context: bool,
+    /// Whether the prompt can carry glossary terms for the model to use.
+    pub takes_terms: bool,
     /// SHA-256 of the upstream `chat_template.jinja` the golden fixtures were
     /// rendered from. `dolm models inspect` compares it with the template
     /// embedded in a GGUF file.
@@ -117,6 +143,7 @@ const TRANSLATEGEMMA: FormatSpec = FormatSpec {
     trust_model_eog: true,
     context_tokens: 2048,
     takes_context: false,
+    takes_terms: false,
     template_sha256: Some("5e85514635b80a62b64c9982810bfdfbdd482be9a59ed12c25ded2bf3aabddaf"),
 };
 
@@ -127,6 +154,7 @@ const GEMMA3: FormatSpec = FormatSpec {
     trust_model_eog: true,
     context_tokens: 2048,
     takes_context: false,
+    takes_terms: false,
     template_sha256: Some("7de1c58e208eda46e9c7f86397df37ec49883aeece39fb961e0a6b24088dd3c4"),
 };
 
@@ -135,6 +163,7 @@ const HY_MT2: FormatSpec = FormatSpec {
     trust_model_eog: false,
     context_tokens: 8192,
     takes_context: true,
+    takes_terms: true,
     template_sha256: Some("788ac16c5d7bfefc28655928ad524c8f378a44cb24d24fb125d6a5859b167677"),
 };
 
@@ -171,9 +200,31 @@ impl Family {
         text: &SecretText,
         context: Option<&SecretText>,
     ) -> Result<Prompt, PromptError> {
+        self.prompt_with(pair, text, context, &[])
+    }
+
+    /// Build the prompt for translating `text`, with context or with
+    /// glossary terms the translation should use. Only families whose spec
+    /// says `takes_terms` accept terms, and a prompt can't carry both.
+    pub fn prompt_with(
+        self,
+        pair: LangPair,
+        text: &SecretText,
+        context: Option<&SecretText>,
+        terms: &[Term],
+    ) -> Result<Prompt, PromptError> {
         let context = context
             .map(SecretText::expose)
             .filter(|c| !c.trim_matches(is_python_whitespace).is_empty());
+        if !terms.is_empty() {
+            if !self.spec().takes_terms {
+                return Err(PromptError::NoTerms(self.name()));
+            }
+            if context.is_some() {
+                return Err(PromptError::TermsAndContext);
+            }
+            return hy_mt2_with_terms(pair, text.expose(), terms);
+        }
         match (self, context) {
             // Gemma 3's template wraps a plain user message in the same turn
             // markers TranslateGemma's does. Given TranslateGemma's
@@ -273,6 +324,34 @@ fn hy_mt2_with_context(pair: LangPair, text: &str, context: &str) -> Result<Prom
     })
 }
 
+/// Hy-MT2's terminology prompt, from the model card's English version.
+///
+/// Each term gets a line of its own, in the order given, then a blank line
+/// and the instruction. The card's wording differs from the default prompt
+/// in one place: "you must ONLY output" where the default says "you should
+/// only output".
+fn hy_mt2_with_terms(pair: LangPair, text: &str, terms: &[Term]) -> Result<Prompt, PromptError> {
+    if text.trim_matches(is_python_whitespace).is_empty() {
+        return Err(PromptError::Empty);
+    }
+    let t = pair.target().english_name();
+    let mut instruction = String::from("Reference the following translations:\n");
+    for term in terms {
+        instruction.push_str(&format!("{} translates to {}\n", term.source, term.target));
+    }
+    instruction.push_str(&format!(
+        "\nTranslate the following text into {t}. Note that you must ONLY output the translated \
+         result without any additional explanation:\n\n{text}"
+    ));
+    Ok(Prompt {
+        parts: vec![
+            Part::Control("<|startoftext|>"),
+            Part::Text(instruction),
+            Part::Control("<|extra_0|>"),
+        ],
+    })
+}
+
 /// Python's `str.isspace()`: Unicode White_Space plus U+001C..U+001F.
 fn is_python_whitespace(c: char) -> bool {
     c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c)
@@ -342,6 +421,30 @@ mod tests {
                 family.prompt(en_de(), &text)
             );
         }
+    }
+
+    #[test]
+    fn only_hy_mt2_takes_terms_and_never_with_context() {
+        let text = SecretText::new("Der Mieter kündigt.");
+        let terms = [Term {
+            source: "Mieter".into(),
+            target: "lessee".into(),
+        }];
+        for family in Family::ALL {
+            let result = family.prompt_with(en_de(), &text, None, &terms);
+            assert_eq!(result.is_ok(), family.spec().takes_terms, "{family:?}");
+            // No terms is the plain prompt.
+            assert_eq!(
+                family.prompt_with(en_de(), &text, None, &[]),
+                family.prompt(en_de(), &text)
+            );
+        }
+        let context = SecretText::new("Die Miete ist fällig.");
+        assert_eq!(
+            Family::HyMt2.prompt_with(en_de(), &text, Some(&context), &terms),
+            Err(PromptError::TermsAndContext)
+        );
+        assert!(!format!("{:?}", terms[0]).contains("lessee"));
     }
 
     #[test]

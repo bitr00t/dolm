@@ -13,5 +13,5 @@ pub mod prompt;
 pub mod verify;
 
 pub use manifest::{Manifest, ManifestError, ModelEntry, Provenance};
-pub use prompt::{Family, Part, Prompt, PromptError};
+pub use prompt::{Family, Part, Prompt, PromptError, Term};
 pub use verify::{Stamp, VerifyError};

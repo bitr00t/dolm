@@ -116,10 +116,19 @@ def messages(case: dict) -> list[dict]:
         )
         return [{"role": "user", "content": prompt}]
     # Hy-MT2 takes a plain string. The instruction is the default English
-    # prompt from the model card, or its "Structured Data 2" prompt when the
-    # case carries context for the background slot.
+    # prompt from the model card, its "Terminology" prompt when the case
+    # carries glossary terms, or its "Structured Data 2" prompt when it
+    # carries context for the background slot.
     target = NAMES[case["target"]]
-    if case.get("context"):
+    if case.get("terms"):
+        lines = "".join(f"{source} translates to {term}\n" for source, term in case["terms"])
+        prompt = (
+            f"Reference the following translations:\n{lines}\n"
+            f"Translate the following text into {target}. Note that you must ONLY "
+            "output the translated result without any additional explanation:\n\n"
+            f"{case['text']}"
+        )
+    elif case.get("context"):
         prompt = (
             f"[Background Information]\n{case['context']}\n\n"
             f"Please translate the following text into {target}, taking the "

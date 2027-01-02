@@ -10,7 +10,7 @@
 use std::path::Path;
 
 use dolm_core::{LangPair, SecretText};
-use dolm_models::Family;
+use dolm_models::{Family, Term};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -28,6 +28,9 @@ struct Case {
     /// Text before the one to translate, for families that take it.
     #[serde(default)]
     context: Option<String>,
+    /// Glossary terms as source and target, for families that take them.
+    #[serde(default)]
+    terms: Vec<(String, String)>,
 }
 
 #[test]
@@ -43,9 +46,14 @@ fn prompts_match_the_upstream_templates() {
         let expected = std::fs::read_to_string(dir.join(format!("{}.txt", case.name)))
             .unwrap_or_else(|e| panic!("{}: missing fixture ({e})", case.name));
         let context = case.context.map(SecretText::new);
+        let terms: Vec<Term> = case
+            .terms
+            .into_iter()
+            .map(|(source, target)| Term { source, target })
+            .collect();
         let prompt = case
             .family
-            .prompt_with_context(pair, &SecretText::new(case.text), context.as_ref())
+            .prompt_with(pair, &SecretText::new(case.text), context.as_ref(), &terms)
             .unwrap();
         let rendered = prompt.render();
         assert_eq!(

@@ -1,0 +1,7 @@
+<|startoftext|>Reference the following translations:
+Mieter translates to lessee
+Kündigungsfrist translates to notice period
+
+Translate the following text into English. Note that you must ONLY output the translated result without any additional explanation:
+
+Der Mieter kann den Vertrag unter Einhaltung der Kündigungsfrist kündigen.<|extra_0|>

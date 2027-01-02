@@ -1,0 +1,6 @@
+<|startoftext|>Reference the following translations:
+lease translates to Mietvertrag
+
+Translate the following text into German. Note that you must ONLY output the translated result without any additional explanation:
+
+The tenant may terminate the lease with three months' notice.<|extra_0|>
