@@ -1,0 +1,18 @@
+[package]
+name = "dolm-glossary"
+description = "Term bases for dolm: CSV and TBX import, and finding terms in German and English text."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+dolm-core.workspace = true
+# A read-only XML tree for TBX files. No dependencies of its own, and it
+# never fetches anything a DOCTYPE points to.
+roxmltree = "0.21.3"
+thiserror = "2.0.21"
+
+[dev-dependencies]
+tempfile = "3.27.0"

@@ -5,6 +5,7 @@ members = [
     "crates/dolm-cli",
     "crates/dolm-core",
     "crates/dolm-engine",
+    "crates/dolm-glossary",
     "crates/dolm-leakcheck",
     "crates/dolm-models",
     "crates/dolm-segment",
@@ -20,5 +21,6 @@ repository = "https://github.com/bitr00t/dolm"
 [workspace.dependencies]
 dolm-core = { path = "crates/dolm-core" }
 dolm-engine = { path = "crates/dolm-engine", default-features = false }
+dolm-glossary = { path = "crates/dolm-glossary" }
 dolm-models = { path = "crates/dolm-models" }
 dolm-segment = { path = "crates/dolm-segment" }
