@@ -11,7 +11,7 @@ use zeroize::Zeroize;
 
 use crate::catalog::{ModelRow, ModelStatus};
 use crate::settings::Settings;
-use crate::state::{AppState, OpenedFile, Startup};
+use crate::state::{AppState, GlossaryInfo, OpenedFile, Startup};
 use crate::worker::{JobEvent, JobId, Status};
 
 /// Everything the window needs to draw itself, once at start.
@@ -63,6 +63,34 @@ pub fn translate(
         // left to tell.
         let _ = on_event.send(event);
     })
+}
+
+/// Translate one paragraph again with glossary terms pinned. `start` and
+/// `end` are the paragraph's place in `text` in UTF-16 code units, as a
+/// flag gave them. Its new translation arrives on `on_event` like a job's.
+#[allow(clippy::too_many_arguments)]
+#[tauri::command]
+pub fn retry_unit(
+    state: State<'_, AppState>,
+    text: String,
+    from: String,
+    to: String,
+    markdown: bool,
+    start: usize,
+    end: usize,
+    pin: Vec<usize>,
+    on_event: Channel<JobEvent>,
+) -> Result<JobId, String> {
+    let pair = pair(&from, &to)?;
+    state.retry_unit(text, pair, markdown, start, end, pin, move |event| {
+        let _ = on_event.send(event);
+    })
+}
+
+/// Read a glossary file and say how many entries it has.
+#[tauri::command]
+pub fn check_glossary(path: PathBuf) -> Result<GlossaryInfo, String> {
+    crate::state::check_glossary(&path)
 }
 
 #[tauri::command]

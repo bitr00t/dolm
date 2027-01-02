@@ -36,6 +36,12 @@ pub struct Settings {
     /// Let screenshots and screen sharing see the window. Off by default,
     /// so the text stays out of them.
     pub screen_capture: bool,
+    /// A glossary file, CSV or TBX. The app reads it for every job and never
+    /// writes it.
+    pub glossary: Option<PathBuf>,
+    /// Translate a paragraph that missed a glossary term once more, right
+    /// away, with the term pinned.
+    pub pin_missed_terms: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,6 +67,8 @@ impl Default for Settings {
             theme: Theme::System,
             clipboard_clear_seconds: 30,
             screen_capture: false,
+            glossary: None,
+            pin_missed_terms: false,
         }
     }
 }
@@ -161,6 +169,7 @@ mod tests {
         let text = toml::to_string(&Settings {
             models_dir: Some("/models".into()),
             gpu_layers: Some(1),
+            glossary: Some("/terms.csv".into()),
             ..Settings::default()
         })
         .unwrap();
@@ -176,9 +185,11 @@ mod tests {
                 "context-tokens",
                 "detect",
                 "from",
+                "glossary",
                 "gpu-layers",
                 "model",
                 "models-dir",
+                "pin-missed-terms",
                 "screen-capture",
                 "theme",
                 "to"

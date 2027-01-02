@@ -798,6 +798,7 @@ version = "0.1.0"
 dependencies = [
  "dolm-core",
  "dolm-engine",
+ "dolm-glossary",
  "dolm-models",
  "dolm-segment",
  "serde",

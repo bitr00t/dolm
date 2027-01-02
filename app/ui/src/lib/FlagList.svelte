@@ -2,12 +2,38 @@
   import type { FlagRecord } from './api';
   import { describeIssue } from './translator.svelte';
 
-  let { flags, source }: { flags: FlagRecord[]; source: string } = $props();
+  let {
+    flags,
+    source,
+    busy = false,
+    onselect = () => {},
+    onretry,
+  }: {
+    flags: FlagRecord[];
+    source: string;
+    busy?: boolean;
+    /// Show the flagged paragraph's translation.
+    onselect?: (flag: FlagRecord) => void;
+    /// Translate the paragraph again with its missed terms pinned. Left out
+    /// when there's nothing to retry.
+    onretry?: (flag: FlagRecord) => void;
+  } = $props();
 
   // The first words of the flagged paragraph, so the reader can find it.
   function excerpt(f: FlagRecord): string {
     const text = source.slice(f.start, f.end).trim().replace(/\s+/g, ' ');
     return text.length > 60 ? `${text.slice(0, 60)}…` : text;
+  }
+
+  // A paragraph that misses several terms gets one retry button, on its
+  // first term flag, since the retry pins all of them.
+  function firstMissing(i: number): boolean {
+    const f = flags[i];
+    return (
+      f.issue === 'term-missing' &&
+      f.term !== null &&
+      !flags.slice(0, i).some((g) => g.issue === 'term-missing' && g.start === f.start)
+    );
   }
 </script>
 
@@ -20,10 +46,24 @@
           {#if f.wholeDocument}
             <strong>Whole document:</strong>
           {:else}
-            <strong>Line {f.line}:</strong>
+            <button type="button" class="link" onclick={() => onselect(f)} title="Show the translation"
+              >Line {f.line}:</button
+            >
           {/if}
           {describeIssue(f.issue)}
+          {#if f.term}
+            <span class="term" data-testid="term">“{f.term.source}” → “{f.term.target}”</span>
+          {/if}
           {#if !f.wholeDocument}<span class="excerpt">“{excerpt(f)}”</span>{/if}
+          {#if onretry && firstMissing(i)}
+            <button
+              type="button"
+              disabled={busy}
+              onclick={() => onretry(f)}
+              title="Translate this paragraph again with the missed terms put in as they are"
+              >Pin terms and retry</button
+            >
+          {/if}
         </li>
       {/each}
     </ul>
@@ -50,5 +90,22 @@
   }
   .excerpt {
     color: var(--muted);
+  }
+  .term {
+    font-weight: 600;
+  }
+  .link {
+    border: none;
+    background: none;
+    padding: 0;
+    font: inherit;
+    font-weight: 700;
+    color: inherit;
+    text-decoration: underline dotted;
+    cursor: pointer;
+  }
+  li button:not(.link) {
+    margin-left: 0.4rem;
+    font-size: 0.8rem;
   }
 </style>

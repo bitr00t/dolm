@@ -4,8 +4,9 @@ import { describe, expect, it } from 'vitest';
 import App from './App.svelte';
 import { FakeApi, LOADED, SETTINGS } from './test/fake-api';
 
-async function start() {
+async function start(settings = SETTINGS) {
   const api = new FakeApi();
+  api.settings_ = settings;
   const user = userEvent.setup();
   render(App, { props: { api } });
   await screen.findByText('hy-mt2 7B · Q4_K_M');
@@ -28,7 +29,7 @@ describe('App', () => {
     await waitFor(() => expect(screen.getByLabelText('Translation')).toHaveValue('Hallo'));
     api.status_ = {
       ...api.status_,
-      lastJob: { units: 1, chunks: 1, retries: 0, promptTokens: 9, generatedTokens: 3, tokensPerSecond: 48.2, totalMs: 900 },
+      lastJob: { units: 1, chunks: 1, retries: 0, pinned: 0, promptTokens: 9, generatedTokens: 3, tokensPerSecond: 48.2, totalMs: 900 },
     };
     api.done();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Translate' })).toBeEnabled());
@@ -96,11 +97,92 @@ describe('App', () => {
     api.emit({
       kind: 'done',
       cancelled: false,
-      stats: { units: 1, chunks: 1, retries: 0, promptTokens: 9, generatedTokens: 3, tokensPerSecond: 40, totalMs: 500 },
-      flags: [{ start: 0, end: 18, line: 1, issue: 'numbers-differ', wholeDocument: false }],
+      stats: { units: 1, chunks: 1, retries: 0, pinned: 0, promptTokens: 9, generatedTokens: 3, tokensPerSecond: 40, totalMs: 500 },
+      flags: [{ start: 0, end: 18, line: 1, issue: 'numbers-differ', wholeDocument: false, term: null }],
+      units: [{ sourceStart: 0, sourceEnd: 18, targetStart: 0, targetEnd: 0 }],
     });
     expect(await screen.findByText('Worth a second look')).toBeInTheDocument();
     expect(screen.getByText(/the numbers differ/)).toBeInTheDocument();
+  });
+
+  it('names a missed glossary term and retries just that paragraph with it pinned', async () => {
+    const { api, user } = await start({ ...SETTINGS, glossary: '/terms.csv' });
+    const source = 'Der Mieter zahlt.\n\nDer Mieter kündigt.';
+    await user.type(screen.getByLabelText('Source text'), source.replace(/\n/g, '{Enter}'));
+    await user.click(screen.getByRole('button', { name: 'Translate' }));
+    api.emit({ kind: 'text', text: 'The lessee pays.\n\n' });
+    api.emit({ kind: 'text', text: 'The tenant gives notice.' });
+    api.done(
+      false,
+      [
+        {
+          start: 19,
+          end: 38,
+          line: 3,
+          issue: 'term-missing',
+          wholeDocument: false,
+          term: { entry: 0, source: 'Mieter', target: 'lessee' },
+        },
+      ],
+      [
+        { sourceStart: 0, sourceEnd: 17, targetStart: 0, targetEnd: 16 },
+        { sourceStart: 19, sourceEnd: 38, targetStart: 18, targetEnd: 42 },
+      ],
+    );
+    expect(await screen.findByText(/a glossary term is missing/)).toBeInTheDocument();
+    expect(screen.getByTestId('term')).toHaveTextContent('“Mieter” → “lessee”');
+
+    await user.click(screen.getByRole('button', { name: 'Line 3:' }));
+    const target = screen.getByLabelText('Translation') as HTMLTextAreaElement;
+    expect([target.selectionStart, target.selectionEnd]).toEqual([18, 42]);
+
+    await user.click(screen.getByRole('button', { name: 'Pin terms and retry' }));
+    expect(api.retryUnit).toHaveBeenCalledWith(
+      expect.objectContaining({ text: source, start: 19, end: 38, pin: [0] }),
+      expect.any(Function),
+    );
+    api.emit({ kind: 'text', text: 'The lessee gives notice.' });
+    api.done();
+    await waitFor(() => expect(target).toHaveValue('The lessee pays.\n\nThe lessee gives notice.'));
+    expect(screen.queryByText('Worth a second look')).not.toBeInTheDocument();
+  });
+
+  it('offers no retry without a glossary', async () => {
+    const { api, user } = await start();
+    await user.type(screen.getByLabelText('Source text'), 'Der Mieter kündigt.');
+    await user.click(screen.getByRole('button', { name: 'Translate' }));
+    api.done(
+      false,
+      [
+        {
+          start: 0,
+          end: 19,
+          line: 1,
+          issue: 'term-missing',
+          wholeDocument: false,
+          term: { entry: 0, source: 'Mieter', target: 'lessee' },
+        },
+      ],
+      [{ sourceStart: 0, sourceEnd: 19, targetStart: 0, targetEnd: 0 }],
+    );
+    expect(await screen.findByText(/a glossary term is missing/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Pin terms and retry' })).not.toBeInTheDocument();
+  });
+
+  it('checks and saves a glossary', async () => {
+    const { api, user } = await start();
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.type(screen.getByLabelText('Glossary file (CSV or TBX)'), '/terms.csv');
+    await user.click(screen.getByRole('button', { name: 'Check' }));
+    expect(api.checkGlossary).toHaveBeenCalledWith('/terms.csv');
+    expect(await screen.findByTestId('glossary-info')).toHaveTextContent('12 entries, 1 row skipped');
+    await user.click(screen.getByLabelText(/Retry paragraphs that miss a term/));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(api.saveSettings).toHaveBeenCalledWith({
+      ...SETTINGS,
+      glossary: '/terms.csv',
+      'pin-missed-terms': true,
+    });
   });
 
   it('copies through the app where it can, and says when the clipboard clears', async () => {

@@ -7,12 +7,13 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use dolm_core::{LangPair, SecretText};
+use dolm_glossary::Glossary;
 use dolm_segment::Format;
 use serde::{Deserialize, Serialize};
 
 use crate::catalog::{Catalog, Loaded, Loader, MOCK_ID, ModelRow, ModelStatus, Tuning};
 use crate::settings::Settings;
-use crate::worker::{Job, JobEvent, JobId, Status, Worker};
+use crate::worker::{Job, JobEvent, JobId, Retry, Status, Worker, from_utf16};
 
 /// Files bigger than this don't get opened by drag and drop. Twenty pages
 /// of text are about 60 KB, so this leaves a lot of room.
@@ -41,6 +42,14 @@ pub struct Startup {
     pub status: Status,
     /// The model the app starts loading right away, if any.
     pub loading: Option<String>,
+}
+
+/// What's in a glossary file, for the settings dialog.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GlossaryInfo {
+    pub entries: usize,
+    pub skipped: usize,
 }
 
 /// A text file dropped on the window.
@@ -146,10 +155,46 @@ impl AppState {
         markdown: bool,
         sink: impl FnMut(JobEvent) + Send + 'static,
     ) -> Result<JobId, String> {
+        let job = self.job(text, pair, markdown)?;
+        Ok(self.worker.translate(job, sink))
+    }
+
+    /// Translate one paragraph of `text` again, the one at `start..end` in
+    /// UTF-16 code units, with the glossary entries in `pin` pinned.
+    #[allow(clippy::too_many_arguments)]
+    pub fn retry_unit(
+        &self,
+        text: String,
+        pair: LangPair,
+        markdown: bool,
+        start: usize,
+        end: usize,
+        pin: Vec<usize>,
+        sink: impl FnMut(JobEvent) + Send + 'static,
+    ) -> Result<JobId, String> {
+        let range = match (from_utf16(&text, start), from_utf16(&text, end)) {
+            (Some(s), Some(e)) if s < e => s..e,
+            _ => return Err("that paragraph isn't in the text".into()),
+        };
+        let mut job = self.job(text, pair, markdown)?;
+        if job.glossary.is_none() {
+            return Err("there's no glossary to pin terms from".into());
+        }
+        job.retry = Some(Retry { range, pin });
+        Ok(self.worker.translate(job, sink))
+    }
+
+    fn job(&self, text: String, pair: LangPair, markdown: bool) -> Result<Job, String> {
         if text.trim().is_empty() {
             return Err("there's nothing to translate".into());
         }
-        let job = Job {
+        let settings = self.settings();
+        // Read for every job, so an edited glossary counts right away.
+        let glossary = match &settings.glossary {
+            Some(path) => Some(Arc::new(read_glossary(path)?)),
+            None => None,
+        };
+        Ok(Job {
             pair,
             text: SecretText::new(text),
             format: if markdown {
@@ -157,8 +202,10 @@ impl AppState {
             } else {
                 Format::Plain
             },
-        };
-        Ok(self.worker.translate(job, sink))
+            glossary,
+            pin_missed: settings.pin_missed_terms,
+            retry: None,
+        })
     }
 
     pub fn cancel(&self, job: JobId) -> bool {
@@ -197,6 +244,24 @@ fn catalog_for(settings: &Settings, paths: &Paths) -> Catalog {
         context_tokens: settings.context_tokens,
     };
     Catalog::new(dir, tuning, paths.mock)
+}
+
+/// Read a glossary file and count what's in it.
+pub fn check_glossary(path: &Path) -> Result<GlossaryInfo, String> {
+    let glossary = read_glossary(path)?;
+    Ok(GlossaryInfo {
+        entries: glossary.len(),
+        skipped: glossary.skipped(),
+    })
+}
+
+fn read_glossary(path: &Path) -> Result<Glossary, String> {
+    let glossary =
+        Glossary::load(path).map_err(|e| format!("the glossary {}: {e}", path.display()))?;
+    if glossary.is_empty() {
+        return Err(format!("the glossary {} has no entries", path.display()));
+    }
+    Ok(glossary)
 }
 
 /// Read a dropped file: plain text or Markdown, UTF-8, not too big.

@@ -1,6 +1,13 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { LANG_NAMES, type Api, type ModelRow, type Settings, type Status } from './lib/api';
+  import {
+    LANG_NAMES,
+    type Api,
+    type FlagRecord,
+    type ModelRow,
+    type Settings,
+    type Status,
+  } from './lib/api';
   import { copyText } from './lib/clipboard';
   import { actionFor, SHORTCUTS, type Action } from './lib/shortcuts';
   import { Translator } from './lib/translator.svelte';
@@ -19,6 +26,7 @@
   let notice = $state<string | null>(null);
   let settingsOpen = $state(false);
   let detectTimer: ReturnType<typeof setTimeout> | undefined;
+  let targetPane: HTMLTextAreaElement;
 
   const ready = $derived(status?.model != null && status.loading == null);
   const percent = $derived(
@@ -97,6 +105,14 @@
       notice = `The model didn't load: ${e}`;
     }
     await refreshStatus();
+  }
+
+  // Select a flagged paragraph's translation, so it stands out.
+  function showFlag(flag: FlagRecord) {
+    const unit = t.unitOf(flag);
+    if (unit === null) return;
+    targetPane.focus();
+    targetPane.setSelectionRange(unit.targetStart, unit.targetEnd);
   }
 
   async function importModel(id: string, onProgress: (f: number) => void) {
@@ -227,6 +243,7 @@
     </div>
     <div class="pane">
       <textarea
+        bind:this={targetPane}
         aria-label="Translation"
         placeholder={ready ? 'The translation appears here.' : 'Load a model to translate.'}
         spellcheck="false"
@@ -245,7 +262,13 @@
   {#if t.cancelled}
     <p class="hint" data-testid="cancelled">Cancelled. The paragraphs above were finished.</p>
   {/if}
-  <FlagList flags={t.flags} source={t.source} />
+  <FlagList
+    flags={t.flags}
+    source={t.source}
+    busy={t.busy}
+    onselect={showFlag}
+    onretry={settings?.glossary ? (f) => void t.retry(f) : undefined}
+  />
 
   <StatusBar
     {status}
@@ -264,6 +287,7 @@
     {modelsDir}
     onsave={saveSettings}
     onimport={importModel}
+    oncheckglossary={(path) => api.checkGlossary(path)}
     onclose={() => (settingsOpen = false)}
   />
 {/if}

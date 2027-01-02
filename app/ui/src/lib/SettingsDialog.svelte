@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import type { ModelRow, Settings } from './api';
+  import type { GlossaryInfo, ModelRow, Settings } from './api';
 
   let {
     settings,
@@ -8,6 +8,7 @@
     modelsDir,
     onsave,
     onimport,
+    oncheckglossary,
     onclose,
   }: {
     settings: Settings;
@@ -15,6 +16,7 @@
     modelsDir: string;
     onsave: (s: Settings) => Promise<void>;
     onimport: (id: string, progress: (f: number) => void) => Promise<void>;
+    oncheckglossary: (path: string) => Promise<GlossaryInfo>;
     onclose: () => void;
   } = $props();
 
@@ -28,7 +30,22 @@
     theme: settings.theme,
     clipboardClear: settings['clipboard-clear-seconds'],
     screenCapture: settings['screen-capture'],
+    glossary: settings.glossary ?? '',
+    pinMissed: settings['pin-missed-terms'],
   });
+  let glossaryInfo = $state<string | null>(null);
+
+  async function checkGlossary() {
+    glossaryInfo = null;
+    error = null;
+    try {
+      const info = await oncheckglossary(draft.glossary.trim());
+      const skipped = info.skipped === 1 ? '1 row skipped' : `${info.skipped} rows skipped`;
+      glossaryInfo = `${info.entries} entries` + (info.skipped > 0 ? `, ${skipped}` : '');
+    } catch (err) {
+      error = String(err);
+    }
+  }
   let error = $state<string | null>(null);
   let importing = $state<{ id: string; fraction: number } | null>(null);
 
@@ -61,6 +78,8 @@
         theme: draft.theme,
         'clipboard-clear-seconds': Number(draft.clipboardClear),
         'screen-capture': draft.screenCapture,
+        glossary: draft.glossary.trim() === '' ? null : draft.glossary.trim(),
+        'pin-missed-terms': draft.pinMissed,
       });
       dialog.close();
     } catch (err) {
@@ -115,6 +134,26 @@
         <option value="dark">Dark</option>
       </select>
     </label>
+
+    <h3>Glossary</h3>
+    <div class="row">
+      <label class="grow">
+        Glossary file (CSV or TBX)
+        <input type="text" bind:value={draft.glossary} placeholder="none" spellcheck="false" />
+      </label>
+      <button type="button" class="end" disabled={draft.glossary.trim() === ''} onclick={checkGlossary}
+        >Check</button
+      >
+    </div>
+    {#if glossaryInfo}<p class="hint" data-testid="glossary-info">{glossaryInfo}</p>{/if}
+    <label class="toggle">
+      <input type="checkbox" bind:checked={draft.pinMissed} />
+      Retry paragraphs that miss a term right away, with the term pinned
+    </label>
+    <p class="hint">
+      The app reads the file for every translation and never changes it. Hy-MT2 gets the terms in its
+      prompt; every model's translation gets checked for them.
+    </p>
 
     <h3>Privacy</h3>
     <label>
@@ -189,6 +228,12 @@
   .row {
     display: flex;
     gap: 1rem;
+  }
+  .grow {
+    flex: 1;
+  }
+  .end {
+    align-self: flex-end;
   }
   table {
     font-size: 0.85rem;

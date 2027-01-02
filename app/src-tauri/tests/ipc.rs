@@ -152,6 +152,59 @@ fn translate_refuses_a_bad_pair_and_empty_text() {
 }
 
 #[test]
+fn a_glossary_gets_checked_and_read_for_every_job() {
+    let app = app();
+    load_mock(&app);
+    let csv = app.dir.path().join("terms.csv");
+    std::fs::write(&csv, "de;en\nMieter;tenant\nMiete;\n").unwrap();
+    let info = call(&app, "check_glossary", json!({ "path": csv })).unwrap();
+    assert_eq!(info, json!({ "entries": 1, "skipped": 1 }));
+    let missing = app.dir.path().join("nope.csv");
+    let err = call(&app, "check_glossary", json!({ "path": missing })).unwrap_err();
+    assert!(err.as_str().unwrap().contains("nope.csv"), "{err}");
+
+    let translate = |text: &str| {
+        call(
+            &app,
+            "translate",
+            json!({
+                "text": text, "from": "de", "to": "en", "markdown": false,
+                "onEvent": "__CHANNEL__:7",
+            }),
+        )
+    };
+    let retry = |pin: Value| {
+        call(
+            &app,
+            "retry_unit",
+            json!({
+                "text": "Der Mieter zahlt.", "from": "de", "to": "en", "markdown": false,
+                "start": 0, "end": 17, "pin": pin, "onEvent": "__CHANNEL__:8",
+            }),
+        )
+    };
+    // No glossary in the settings: nothing to pin from.
+    assert!(
+        retry(json!([0]))
+            .unwrap_err()
+            .as_str()
+            .unwrap()
+            .contains("no glossary")
+    );
+
+    let mut settings = call(&app, "startup", json!({})).unwrap()["settings"].clone();
+    settings["glossary"] = json!(missing);
+    call(&app, "save_settings", json!({ "settings": settings })).unwrap();
+    let err = translate("Der Mieter zahlt.").unwrap_err();
+    assert!(err.as_str().unwrap().contains("the glossary"), "{err}");
+
+    settings["glossary"] = json!(csv);
+    call(&app, "save_settings", json!({ "settings": settings })).unwrap();
+    assert!(translate("Der Mieter zahlt.").is_ok());
+    assert!(retry(json!([0])).is_ok());
+}
+
+#[test]
 fn cancel_of_an_unknown_job_says_so() {
     let app = app();
     assert_eq!(call(&app, "cancel", json!({ "job": 999 })).unwrap(), false);

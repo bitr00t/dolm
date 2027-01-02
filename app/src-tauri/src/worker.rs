@@ -7,6 +7,7 @@
 //! model. Cancelling goes around the queue, through a token per job.
 
 use std::collections::HashMap;
+use std::ops::Range;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -15,7 +16,8 @@ use std::time::Instant;
 
 use dolm_core::{LangPair, SecretText};
 use dolm_engine::{CancelToken, Engine, Finish};
-use dolm_segment::{Event, Format, Options};
+use dolm_glossary::Glossary;
+use dolm_segment::{Event, Flag, Format, Options, Totals};
 use serde::Serialize;
 
 use crate::catalog::{Loader, ModelStatus};
@@ -40,6 +42,9 @@ pub enum JobEvent {
         cancelled: bool,
         stats: JobStats,
         flags: Vec<FlagRecord>,
+        /// Where each paragraph's translation sits, for highlighting and
+        /// for a retry. Empty for a retry itself.
+        units: Vec<UnitRecord>,
     },
     /// The job failed before it finished. The message never contains text.
     Failed { message: String },
@@ -52,6 +57,7 @@ pub struct JobStats {
     pub units: usize,
     pub chunks: usize,
     pub retries: usize,
+    pub pinned: usize,
     pub prompt_tokens: u64,
     pub generated_tokens: u64,
     pub tokens_per_second: Option<f64>,
@@ -59,16 +65,47 @@ pub struct JobStats {
 }
 
 /// A flag as the UI sees it: where in the source, and what.
+///
+/// Offsets here and in [`UnitRecord`] count UTF-16 code units, the way
+/// JavaScript strings do, not bytes.
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct FlagRecord {
-    /// Byte range of the unit in the source text.
+    /// Where the unit sits in the source text.
     pub start: usize,
     pub end: usize,
     /// The line the unit starts on, from 1.
     pub line: usize,
     pub issue: &'static str,
     pub whole_document: bool,
+    /// The glossary entry a term flag is about.
+    pub term: Option<TermRecord>,
+}
+
+/// A glossary entry, as a term flag shows it: its preferred terms. They
+/// stay out of `Debug`, like the glossary's own types.
+#[derive(Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct TermRecord {
+    pub entry: usize,
+    pub source: String,
+    pub target: String,
+}
+
+impl std::fmt::Debug for TermRecord {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "TermRecord(entry {})", self.entry)
+    }
+}
+
+/// A paragraph of the source and its translation, in UTF-16 code units.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct UnitRecord {
+    pub source_start: usize,
+    pub source_end: usize,
+    pub target_start: usize,
+    pub target_end: usize,
 }
 
 /// What the worker is doing, for the status bar.
@@ -91,6 +128,18 @@ pub struct Job {
     pub pair: LangPair,
     pub text: SecretText,
     pub format: Format,
+    pub glossary: Option<Arc<Glossary>>,
+    pub pin_missed: bool,
+    /// Translate only this paragraph again, instead of the whole text.
+    pub retry: Option<Retry>,
+}
+
+/// A paragraph to translate again with some glossary terms pinned.
+pub struct Retry {
+    /// The paragraph's bytes in the source.
+    pub range: Range<usize>,
+    /// The glossary entries to pin.
+    pub pin: Vec<usize>,
 }
 
 type Sink = Box<dyn FnMut(JobEvent) + Send>;
@@ -253,13 +302,51 @@ fn translate(
             cancelled: true,
             stats: JobStats::default(),
             flags: Vec::new(),
+            units: Vec::new(),
         };
     }
     let started = Instant::now();
     let options = Options {
         format: job.format,
+        glossary: job.glossary.clone(),
+        pin_missed: job.pin_missed,
         ..Options::default()
     };
+    let source = job.text.expose();
+    let glossary = job.glossary.as_deref();
+    if let Some(retry) = &job.retry {
+        let result = dolm_segment::retry_unit(
+            engine,
+            job.pair,
+            &job.text,
+            &options,
+            retry.range.clone(),
+            &retry.pin,
+            cancel,
+        );
+        return match result {
+            Ok(Some(unit)) => {
+                let cancelled = unit.finish == Finish::Cancelled;
+                if !cancelled {
+                    sink(JobEvent::Text {
+                        text: unit.text.expose().to_owned(),
+                    });
+                }
+                JobEvent::Done {
+                    cancelled,
+                    stats: stats(&unit.totals, started),
+                    flags: flag_records(&unit.flags, source, job.pair, glossary),
+                    units: Vec::new(),
+                }
+            }
+            Ok(None) => JobEvent::Failed {
+                message: "that paragraph isn't in the text any more; translate it again".into(),
+            },
+            Err(e) => JobEvent::Failed {
+                message: e.to_string(),
+            },
+        };
+    }
     let result = dolm_segment::translate(engine, job.pair, &job.text, &options, cancel, &mut |e| {
         sink(match e {
             Event::Text(text) => JobEvent::Text {
@@ -270,28 +357,19 @@ fn translate(
     });
     match result {
         Ok(doc) => {
-            let source = job.text.expose();
-            let t = &doc.totals;
+            let output = doc.text.expose();
             JobEvent::Done {
                 cancelled: doc.finish == Finish::Cancelled,
-                stats: JobStats {
-                    units: t.units,
-                    chunks: t.chunks,
-                    retries: t.retries,
-                    prompt_tokens: t.prompt_tokens,
-                    generated_tokens: t.generated_tokens,
-                    tokens_per_second: t.tokens_per_second(),
-                    total_ms: started.elapsed().as_secs_f64() * 1000.0,
-                },
-                flags: doc
-                    .flags
+                stats: stats(&doc.totals, started),
+                flags: flag_records(&doc.flags, source, job.pair, glossary),
+                units: doc
+                    .units
                     .iter()
-                    .map(|f| FlagRecord {
-                        start: f.range.start,
-                        end: f.range.end,
-                        line: f.line(source),
-                        issue: f.issue.name(),
-                        whole_document: f.whole_document(source),
+                    .map(|u| UnitRecord {
+                        source_start: utf16(source, u.source.start),
+                        source_end: utf16(source, u.source.end),
+                        target_start: utf16(output, u.target.start),
+                        target_end: utf16(output, u.target.end),
                     })
                     .collect(),
             }
@@ -300,6 +378,66 @@ fn translate(
             message: e.to_string(),
         },
     }
+}
+
+fn stats(t: &Totals, started: Instant) -> JobStats {
+    JobStats {
+        units: t.units,
+        chunks: t.chunks,
+        retries: t.retries,
+        pinned: t.pinned,
+        prompt_tokens: t.prompt_tokens,
+        generated_tokens: t.generated_tokens,
+        tokens_per_second: t.tokens_per_second(),
+        total_ms: started.elapsed().as_secs_f64() * 1000.0,
+    }
+}
+
+fn flag_records(
+    flags: &[Flag],
+    source: &str,
+    pair: LangPair,
+    glossary: Option<&Glossary>,
+) -> Vec<FlagRecord> {
+    flags
+        .iter()
+        .map(|f| FlagRecord {
+            start: utf16(source, f.range.start),
+            end: utf16(source, f.range.end),
+            line: f.line(source),
+            issue: f.issue.name(),
+            whole_document: f.whole_document(source),
+            term: f.issue.entry().and_then(|entry| {
+                let e = glossary?.entry(entry)?;
+                Some(TermRecord {
+                    entry,
+                    source: e.preferred(pair.source()).to_owned(),
+                    target: e.preferred(pair.target()).to_owned(),
+                })
+            }),
+        })
+        .collect()
+}
+
+/// A byte offset into `text` as a count of UTF-16 code units.
+pub fn utf16(text: &str, byte: usize) -> usize {
+    text.get(..byte).map_or(0, |t| t.encode_utf16().count())
+}
+
+/// A count of UTF-16 code units as a byte offset into `text`, if it falls
+/// on a character boundary.
+pub fn from_utf16(text: &str, units: usize) -> Option<usize> {
+    let mut count = 0;
+    for (byte, c) in text.char_indices() {
+        if count == units {
+            return Some(byte);
+        }
+        count += c.len_utf16();
+        if count > units {
+            return None;
+        }
+    }
+    (count == units).then_some(text.len())
 }
 
 #[cfg(test)]
@@ -351,6 +489,9 @@ mod tests {
             pair: LangPair::new(Lang::De, Lang::En).unwrap(),
             text: SecretText::new(text),
             format: Format::Plain,
+            glossary: None,
+            pin_missed: false,
+            retry: None,
         }
     }
 
@@ -402,6 +543,96 @@ mod tests {
         assert!(!cancelled);
         assert_eq!(stats.units, 2);
         assert_eq!(worker.status().last_job.as_ref(), Some(stats));
+    }
+
+    #[test]
+    fn term_flags_name_the_term_and_a_retry_pins_it() {
+        let worker = worker(0);
+        load(&worker, "m").unwrap();
+        let glossary = Arc::new(Glossary::from_csv("de,en\nMieter,tenant\n").unwrap());
+        // "Grüße" puts two-byte characters before the flagged paragraph.
+        let text = "viele grüße.\n\nder mieter zahlt.";
+        let (tx, rx) = mpsc::channel();
+        worker.translate(
+            Job {
+                glossary: Some(Arc::clone(&glossary)),
+                ..job(text)
+            },
+            move |e| {
+                let _ = tx.send(e);
+            },
+        );
+        let (output, events) = finish(&rx);
+        let Some(JobEvent::Done { flags, units, .. }) = events.last() else {
+            panic!("done");
+        };
+        let flag = &flags[0];
+        assert_eq!(flag.issue, "term-missing");
+        // UTF-16 offsets: "grüße" is five code units, and seven bytes.
+        assert_eq!((flag.start, flag.end), (14, 31));
+        assert_eq!(
+            flag.term,
+            Some(TermRecord {
+                entry: 0,
+                source: "Mieter".into(),
+                target: "tenant".into(),
+            })
+        );
+        assert_eq!(units.len(), 2);
+        let utf16: Vec<u16> = output.encode_utf16().collect();
+        let second = String::from_utf16(&utf16[units[1].target_start..units[1].target_end]);
+        assert_eq!(second.unwrap(), "[de->en] DER MIETER ZAHLT.");
+
+        let start = from_utf16(text, flag.start).unwrap();
+        let end = from_utf16(text, flag.end).unwrap();
+        assert_eq!(&text[start..end], "der mieter zahlt.");
+        let (tx, rx) = mpsc::channel();
+        worker.translate(
+            Job {
+                glossary: Some(glossary),
+                retry: Some(Retry {
+                    range: start..end,
+                    pin: vec![0],
+                }),
+                ..job(text)
+            },
+            move |e| {
+                let _ = tx.send(e);
+            },
+        );
+        let (output, events) = finish(&rx);
+        assert_eq!(output, "[de->en] DER tenant ZAHLT.");
+        let Some(JobEvent::Done { flags, stats, .. }) = events.last() else {
+            panic!("done");
+        };
+        assert!(flags.is_empty());
+        assert_eq!(stats.pinned, 1);
+    }
+
+    #[test]
+    fn term_records_keep_their_terms_out_of_debug() {
+        let term = TermRecord {
+            entry: 3,
+            source: "Mieter".into(),
+            target: "lessee".into(),
+        };
+        let shown = format!("{term:?}");
+        assert!(
+            !shown.contains("Mieter") && !shown.contains("lessee"),
+            "{shown}"
+        );
+    }
+
+    #[test]
+    fn utf16_offsets_round_trip() {
+        let text = "a€😀b";
+        let cuts = [(0, 0), (1, 1), (4, 2), (8, 4), (9, 5)];
+        for (byte, unit) in cuts {
+            assert_eq!(utf16(text, byte), unit);
+            assert_eq!(from_utf16(text, unit), Some(byte));
+        }
+        assert_eq!(from_utf16(text, 3), None, "inside the emoji");
+        assert_eq!(from_utf16(text, 6), None, "past the end");
     }
 
     #[test]

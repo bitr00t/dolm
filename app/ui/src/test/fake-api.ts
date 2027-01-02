@@ -2,7 +2,17 @@
 // decide when and what the "backend" answers.
 
 import { vi } from 'vitest';
-import type { Api, JobEvent, Lang, ModelRow, Settings, Startup, Status } from '../lib/api';
+import type {
+  Api,
+  FlagRecord,
+  JobEvent,
+  Lang,
+  ModelRow,
+  Settings,
+  Startup,
+  Status,
+  UnitRecord,
+} from '../lib/api';
 
 export const SETTINGS: Settings = {
   model: 'hy-mt2-7b-q4_k_m',
@@ -15,6 +25,8 @@ export const SETTINGS: Settings = {
   theme: 'system',
   'clipboard-clear-seconds': 30,
   'screen-capture': false,
+  glossary: null,
+  'pin-missed-terms': false,
 };
 
 export const MODELS: ModelRow[] = [
@@ -44,13 +56,14 @@ export class FakeApi implements Api {
   sinks: Array<(e: JobEvent) => void> = [];
   nextJob = 1;
   detected: Lang | null = null;
+  settings_: Settings = SETTINGS;
   status_: Status = LOADED;
   modelHandler: ((s: Status) => void) | null = null;
   dropHandler: ((paths: string[]) => void) | null = null;
 
   startup = vi.fn(
     async (): Promise<Startup> => ({
-      settings: SETTINGS,
+      settings: this.settings_,
       settingsError: null,
       modelsDir: '/models',
       models: MODELS,
@@ -68,6 +81,11 @@ export class FakeApi implements Api {
     this.sinks.push(onEvent);
     return this.nextJob++;
   });
+  retryUnit = vi.fn(async (_args: unknown, onEvent: (e: JobEvent) => void) => {
+    this.sinks.push(onEvent);
+    return this.nextJob++;
+  });
+  checkGlossary = vi.fn(async (_path: string) => ({ entries: 12, skipped: 1 }));
   cancel = vi.fn(async () => true);
   detectLanguage = vi.fn(async () => this.detected);
   saveSettings = vi.fn(async (settings: Settings) => ({
@@ -100,7 +118,7 @@ export class FakeApi implements Api {
     this.sinks[this.sinks.length - 1](event);
   }
 
-  done(cancelled = false) {
+  done(cancelled = false, flags: FlagRecord[] = [], units: UnitRecord[] = []) {
     this.emit({
       kind: 'done',
       cancelled,
@@ -108,12 +126,14 @@ export class FakeApi implements Api {
         units: 1,
         chunks: 1,
         retries: 0,
+        pinned: 0,
         promptTokens: 20,
         generatedTokens: 10,
         tokensPerSecond: 48.2,
         totalMs: 900,
       },
-      flags: [],
+      flags,
+      units,
     });
   }
 }

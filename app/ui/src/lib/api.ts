@@ -31,18 +31,35 @@ export interface JobStats {
   units: number;
   chunks: number;
   retries: number;
+  pinned: number;
   promptTokens: number;
   generatedTokens: number;
   tokensPerSecond: number | null;
   totalMs: number;
 }
 
+// Offsets count UTF-16 code units, like JavaScript strings.
 export interface FlagRecord {
   start: number;
   end: number;
   line: number;
   issue: string;
   wholeDocument: boolean;
+  /// The glossary entry a term flag is about, with its preferred terms.
+  term: { entry: number; source: string; target: string } | null;
+}
+
+/// A paragraph of the source and where its translation sits.
+export interface UnitRecord {
+  sourceStart: number;
+  sourceEnd: number;
+  targetStart: number;
+  targetEnd: number;
+}
+
+export interface GlossaryInfo {
+  entries: number;
+  skipped: number;
 }
 
 export interface Status {
@@ -65,6 +82,8 @@ export interface Settings {
   theme: Theme;
   'clipboard-clear-seconds': number;
   'screen-capture': boolean;
+  glossary: string | null;
+  'pin-missed-terms': boolean;
 }
 
 export interface Startup {
@@ -79,7 +98,7 @@ export interface Startup {
 export type JobEvent =
   | { kind: 'text'; text: string }
   | { kind: 'progress'; done: number; total: number }
-  | { kind: 'done'; cancelled: boolean; stats: JobStats; flags: FlagRecord[] }
+  | { kind: 'done'; cancelled: boolean; stats: JobStats; flags: FlagRecord[]; units: UnitRecord[] }
   | { kind: 'failed'; message: string };
 
 export interface OpenedFile {
@@ -94,12 +113,23 @@ export interface TranslateArgs {
   markdown: boolean;
 }
 
+export interface RetryArgs extends TranslateArgs {
+  /// The paragraph, as a flag gives it.
+  start: number;
+  end: number;
+  /// Glossary entries to pin.
+  pin: number[];
+}
+
 export interface Api {
   startup(): Promise<Startup>;
   status(): Promise<Status>;
   models(): Promise<ModelRow[]>;
   loadModel(id: string): Promise<ModelStatus>;
   translate(args: TranslateArgs, onEvent: (event: JobEvent) => void): Promise<number>;
+  /// Translate one paragraph again with glossary terms pinned.
+  retryUnit(args: RetryArgs, onEvent: (event: JobEvent) => void): Promise<number>;
+  checkGlossary(path: string): Promise<GlossaryInfo>;
   cancel(job: number): Promise<boolean>;
   detectLanguage(text: string): Promise<Lang | null>;
   saveSettings(settings: Settings): Promise<Startup>;
@@ -121,6 +151,12 @@ export const tauriApi: Api = {
     channel.onmessage = onEvent;
     return invoke('translate', { ...args, onEvent: channel });
   },
+  retryUnit: (args, onEvent) => {
+    const channel = new Channel<JobEvent>();
+    channel.onmessage = onEvent;
+    return invoke('retry_unit', { ...args, onEvent: channel });
+  },
+  checkGlossary: (path) => invoke('check_glossary', { path }),
   cancel: (job) => invoke('cancel', { job }),
   detectLanguage: (text) => invoke('detect_language', { text }),
   saveSettings: (settings) => invoke('save_settings', { settings }),

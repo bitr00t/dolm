@@ -1,7 +1,15 @@
 // The state of the two panes and the job between them. No DOM in here, so
 // the tests can drive it directly.
 
-import { other, type Api, type FlagRecord, type JobEvent, type JobStats, type Lang } from './api';
+import {
+  other,
+  type Api,
+  type FlagRecord,
+  type JobEvent,
+  type JobStats,
+  type Lang,
+  type UnitRecord,
+} from './api';
 
 export class Translator {
   source = $state('');
@@ -18,6 +26,8 @@ export class Translator {
   progress = $state<{ done: number; total: number } | null>(null);
   stats = $state<JobStats | null>(null);
   flags = $state<FlagRecord[]>([]);
+  /// Where each paragraph's translation is, from the last job.
+  units = $state<UnitRecord[]>([]);
   error = $state<string | null>(null);
   cancelled = $state(false);
 
@@ -68,6 +78,7 @@ export class Translator {
       this.source = this.target;
       this.target = '';
       this.flags = [];
+      this.units = [];
       this.stats = null;
     }
     this.pinned = true;
@@ -87,6 +98,7 @@ export class Translator {
     this.source = '';
     this.target = '';
     this.flags = [];
+    this.units = [];
     this.stats = null;
     this.error = null;
     this.progress = null;
@@ -101,6 +113,7 @@ export class Translator {
     this.busy = true;
     this.target = '';
     this.flags = [];
+    this.units = [];
     this.stats = null;
     this.error = null;
     this.progress = null;
@@ -124,6 +137,74 @@ export class Translator {
     }
   }
 
+  /// The paragraph a flag is about, in the last job's translation.
+  unitOf(flag: FlagRecord): UnitRecord | null {
+    return this.units.find((u) => u.sourceStart === flag.start && u.sourceEnd === flag.end) ?? null;
+  }
+
+  /// Translate the flagged paragraph again with its missed glossary terms
+  /// pinned, and put the result where the old translation was.
+  async retry(flag: FlagRecord) {
+    const unit = this.unitOf(flag);
+    if (this.busy || unit === null) return;
+    const pin = this.flags
+      .filter((f) => f.start === flag.start && f.issue === 'term-missing' && f.term !== null)
+      .map((f) => f.term!.entry);
+    if (pin.length === 0) return;
+    const seq = ++this.seq;
+    const source = this.source;
+    this.busy = true;
+    this.error = null;
+    let text = '';
+    const finished = (event: JobEvent) => {
+      if (seq !== this.seq) return;
+      if (event.kind === 'text') {
+        text += event.text;
+      } else if (event.kind === 'failed') {
+        this.error = event.message;
+        this.finish();
+      } else if (event.kind === 'done') {
+        if (!event.cancelled && source === this.source) this.splice(unit, text, event.flags);
+        this.finish();
+      }
+    };
+    try {
+      const id = await this.api.retryUnit(
+        {
+          text: source,
+          from: this.from,
+          to: this.to,
+          markdown: this.markdown,
+          start: flag.start,
+          end: flag.end,
+          pin,
+        },
+        finished,
+      );
+      if (seq === this.seq && this.busy) this.job = id;
+    } catch (e) {
+      if (seq === this.seq) {
+        this.error = String(e);
+        this.busy = false;
+      }
+    }
+  }
+
+  private splice(unit: UnitRecord, text: string, flags: FlagRecord[]) {
+    const delta = text.length - (unit.targetEnd - unit.targetStart);
+    this.target = this.target.slice(0, unit.targetStart) + text + this.target.slice(unit.targetEnd);
+    this.units = this.units.map((u) =>
+      u === unit
+        ? { ...u, targetEnd: u.targetStart + text.length }
+        : u.targetStart >= unit.targetEnd
+          ? { ...u, targetStart: u.targetStart + delta, targetEnd: u.targetEnd + delta }
+          : u,
+    );
+    // The paragraph's old flags go; the retry's take their place.
+    const others = this.flags.filter((f) => f.wholeDocument || f.start !== unit.sourceStart);
+    this.flags = [...others, ...flags].sort((a, b) => a.start - b.start);
+  }
+
   async cancel() {
     if (!this.busy) return;
     if (this.job === null) {
@@ -145,6 +226,7 @@ export class Translator {
       case 'done':
         this.stats = event.stats;
         this.flags = event.flags;
+        this.units = event.units;
         this.cancelled = event.cancelled;
         this.finish();
         break;
@@ -177,6 +259,10 @@ export function describeIssue(issue: string): string {
       return 'the Markdown structure changed';
     case 'cut-off':
       return 'hit the length limit, probably cut off';
+    case 'term-missing':
+      return 'a glossary term is missing';
+    case 'term-inconsistent':
+      return 'uses another glossary term than before';
     default:
       return issue;
   }

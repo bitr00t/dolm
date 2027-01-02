@@ -80,12 +80,14 @@ pub fn handlers<R: tauri::Runtime>()
         commands::status,
         commands::load_model,
         commands::translate,
+        commands::retry_unit,
         commands::cancel,
         commands::detect_language,
         commands::save_settings,
         commands::copy_text,
         commands::import_model,
         commands::open_file,
+        commands::check_glossary,
     ]
 }
 
