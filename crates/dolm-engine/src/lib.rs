@@ -33,6 +33,7 @@ pub use llama::{
 
 use dolm_core::{LangPair, SecretText};
 use dolm_models::PromptError;
+pub use dolm_models::Term;
 
 /// One translation job.
 #[derive(Debug)]
@@ -43,6 +44,10 @@ pub struct Request<'a> {
     /// translate. Only engines whose [`Engine::takes_context`] is true accept
     /// it.
     pub context: Option<&'a SecretText>,
+    /// Glossary terms the translation should use. Only engines whose
+    /// [`Engine::takes_terms`] is true accept them, and not together with
+    /// `context`.
+    pub terms: &'a [Term],
     /// Upper bound on generated tokens. The engine may stop earlier if the
     /// context is full.
     pub max_new_tokens: u32,
@@ -112,4 +117,7 @@ pub trait Engine {
 
     /// Whether requests may carry [`Request::context`].
     fn takes_context(&self) -> bool;
+
+    /// Whether requests may carry [`Request::terms`].
+    fn takes_terms(&self) -> bool;
 }

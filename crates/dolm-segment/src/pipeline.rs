@@ -395,6 +395,7 @@ fn chunk_limit(
     let probe = SecretText::new("x");
     let probe_tokens = engine.count_tokens(probe.expose());
     let request = Request {
+        terms: &[],
         pair,
         text: &probe,
         context: use_context.then_some(&probe),
@@ -497,6 +498,7 @@ fn run(
 ) -> Result<(String, Finish), EngineError> {
     let text = SecretText::new(text);
     let mut request = Request {
+        terms: &[],
         pair,
         text: &text,
         context,

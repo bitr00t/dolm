@@ -409,6 +409,7 @@ fn translate(
 ) -> Result<Hypothesis> {
     let text = SecretText::new(segment.source.clone());
     let request = Request {
+        terms: &[],
         pair,
         text: &text,
         context: None,

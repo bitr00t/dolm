@@ -231,7 +231,7 @@ impl LlamaEngine {
     fn prompt(&self, request: &Request<'_>) -> Result<Vec<LlamaToken>, EngineError> {
         let prompt =
             self.family
-                .prompt_with_context(request.pair, request.text, request.context)?;
+                .prompt_with(request.pair, request.text, request.context, request.terms)?;
         self.tokenize(prompt.parts())
     }
 
@@ -385,6 +385,10 @@ impl Engine for LlamaEngine {
 
     fn takes_context(&self) -> bool {
         self.family.spec().takes_context
+    }
+
+    fn takes_terms(&self) -> bool {
+        self.family.spec().takes_terms
     }
 }
 

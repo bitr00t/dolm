@@ -76,6 +76,10 @@ impl Engine for Scripted {
         self.window
     }
 
+    fn takes_terms(&self) -> bool {
+        false
+    }
+
     fn takes_context(&self) -> bool {
         self.takes_context
     }

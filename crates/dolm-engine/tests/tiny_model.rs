@@ -49,6 +49,7 @@ fn request(text: &SecretText, max_new_tokens: u32) -> Request<'_> {
         pair: en_de(),
         text,
         context: None,
+        terms: &[],
         max_new_tokens,
         cancel: CancelToken::new(),
     }
