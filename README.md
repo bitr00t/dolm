@@ -17,7 +17,7 @@ runs a language model on your own machine and nowhere else.
 | 1     | Evaluation lab and the model decision                                      | done        |
 | 2     | Long texts: segmentation, placeholders, token budget                       | done        |
 | 3     | The desktop app (Tauri 2, Svelte 5)                                        | done        |
-| 4     | Confidentiality as a tested property                                       | in progress |
+| 4     | Confidentiality as a tested property                                       | done        |
 | 5     | Terminology and consistency                                                |             |
 | 6     | Documents and the encrypted history                                        |             |
 | 7     | Packaging and the writeup                                                  |             |
@@ -220,6 +220,11 @@ check has to catch.
   process's output, and in its sockets during the job. CI runs them on the
   mock engine, once more without any network, and once per drill.
 - Freed text buffers get checked for leftovers, in debug and release builds.
+- On Windows, the app starts WebView2 with two of Edge's sign-in features and
+  its proxy lookup switched off. With a Microsoft account signed in to
+  Windows, WebView2 otherwise calls a Microsoft 365 service at start. The
+  leak suite found that on its first run there, and it has to run again
+  after WebView2 updates, since the feature names aren't documented.
 
 ```powershell
 cargo test -p dolm-cli --no-default-features --test leak
