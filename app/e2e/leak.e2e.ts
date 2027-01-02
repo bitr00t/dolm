@@ -4,7 +4,8 @@
 // This spec translates a text with the marker in it, samples the app's
 // sockets while the job runs, saves the settings, and reports what it saw
 // on one line that starts with `leak-check`. It asserts only that the
-// translation happened. Whether something leaked is for leak.mjs to say,
+// translation happened and followed the glossary that leak.mjs set. Whether
+// something leaked is for leak.mjs to say,
 // so the same spec can run against the drill build.
 
 import { execFileSync } from 'node:child_process';
@@ -55,6 +56,9 @@ describe('leak', () => {
     await expect(button('Translate')).toBeEnabled({ wait: 3_600_000 });
     const out = await (await translation()).getValue();
     const translated = out.toLowerCase().includes(marker);
+    // leak.mjs sets a glossary that wants "Mieter" for "tenant". The term
+    // gets there through the prompt or a pinned retry.
+    const glossary = out.includes('Mieter');
 
     if (process.env.DOLM_LEAK_DRILL === 'webview') {
       await browser.execute((t: string) => localStorage.setItem('drill', t), text);
@@ -65,8 +69,9 @@ describe('leak', () => {
     await (await button('Save')).click();
     await expect($('dialog')).not.toBeDisplayed({ wait: 10_000 });
 
-    console.log(`leak-check ${JSON.stringify({ translated, samples, unexpected })}`);
+    console.log(`leak-check ${JSON.stringify({ translated, glossary, samples, unexpected })}`);
     expect(translated).toBe(true);
+    expect(glossary).toBe(true);
     expect(samples).toBeGreaterThan(0);
   });
 });

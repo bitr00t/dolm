@@ -63,9 +63,24 @@ struct Run {
 }
 
 fn run(marker: &str, drill: Option<&str>) -> Run {
+    let dir = tempfile::tempdir().unwrap();
+    // The glossary holds the marker too, so the terms take every path the
+    // text takes. It's the user's own file: it was there before the run, so
+    // it gets an older timestamp than the scan looks at.
+    let glossary = dir.path().join("glossary.csv");
+    std::fs::write(
+        &glossary,
+        format!("de,en\nMieter,tenant\nMietvertrag,lease\n{marker},{marker}\n"),
+    )
+    .unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(&glossary)
+        .unwrap()
+        .set_modified(SystemTime::now() - Duration::from_secs(60))
+        .unwrap();
     // Some file systems keep coarse timestamps; a little slack is cheap.
     let since = SystemTime::now() - Duration::from_secs(2);
-    let dir = tempfile::tempdir().unwrap();
     let trace = dir.path().join("strace.txt");
     let dolm = env!("CARGO_BIN_EXE_dolm");
     let args = [
@@ -90,6 +105,9 @@ fn run(marker: &str, drill: Option<&str>) -> Run {
     };
     cmd.args(args)
         .arg(dir.path().join("report.json"))
+        .arg("--glossary")
+        .arg(&glossary)
+        .arg("--pin-missed")
         .current_dir(workspace())
         .env_remove("DOLM_MANIFEST")
         .env_remove("DOLM_LEAK_DRILL")
@@ -186,8 +204,10 @@ fn the_cli_leaves_no_text_behind() {
     if let Some(calls) = &r.socket_calls {
         assert_eq!(calls, &Vec::<String>::new(), "dolm opened network sockets");
     }
-    // The report was written, and it's among the files the scan read.
-    assert!(r.dir.path().join("report.json").exists());
+    // The report was written, and it's among the files the scan read. The
+    // first paragraph missed its terms and ran again with them pinned.
+    let report = std::fs::read_to_string(r.dir.path().join("report.json")).unwrap();
+    assert!(report.contains("\"pinned\": 1"), "{report}");
 }
 
 #[cfg(not(feature = "leak-drill"))]

@@ -10,8 +10,9 @@
 // on that model: a model id from models.toml, found in DOLM_MODELS_DIR, or
 // `mock` to try the spec itself without a GPU. DOLM_E2E_SPEC names another
 // spec instead; `e2e/leak.mjs` uses that for the leak suite, and brings its
-// own settings directory in DOLM_E2E_CONFIG_DIR, because it looks through
-// that directory after the app has gone.
+// own settings directory in DOLM_E2E_CONFIG_DIR, with the settings file
+// already in it, because it looks through that directory after the app has
+// gone.
 
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -33,7 +34,7 @@ process.env.DOLM_CONFIG_DIR = configDir;
 if (realModel && realModel !== 'mock') {
   delete process.env.DOLM_ENGINE;
   // The app loads the settings model at start if its file checks out.
-  writeFileSync(path.join(configDir, 'settings.toml'), `model = "${realModel}"\n`);
+  if (ownConfigDir) writeFileSync(path.join(configDir, 'settings.toml'), `model = "${realModel}"\n`);
 } else {
   process.env.DOLM_ENGINE = 'mock';
   process.env.DOLM_MODELS_DIR = path.join(configDir, 'models');

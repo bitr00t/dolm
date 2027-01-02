@@ -22,7 +22,7 @@
 
 import { execFileSync, spawn } from 'node:child_process';
 import { randomInt } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -44,9 +44,16 @@ if (drill !== undefined && !(drill in DRILLS)) {
 }
 
 const marker = 'qz' + Array.from({ length: 14 }, () => String.fromCharCode(97 + randomInt(26))).join('');
+const configDir = mkdtempSync(path.join(tmpdir(), 'dolm-leak-'));
+// The glossary holds the marker too, so the terms take every path the text
+// takes, pinned retries included. It's the user's own file and was there
+// before the run, so it gets an older timestamp than the scan looks at.
+const glossary = path.join(configDir, 'glossary.csv');
+writeFileSync(glossary, `de,en\nMieter,tenant\nMietvertrag,lease\n${marker},${marker}\n`);
+const before = new Date(Date.now() - 60_000);
+utimesSync(glossary, before, before);
 // Some file systems keep coarse timestamps; a little slack is cheap.
 const since = Date.now() - 2000;
-const configDir = mkdtempSync(path.join(tmpdir(), 'dolm-leak-'));
 const env = {
   ...process.env,
   DOLM_APP: application,
@@ -58,14 +65,16 @@ const env = {
 };
 delete env.DOLM_LEAK_DRILL;
 if (drill) env.DOLM_LEAK_DRILL = drill;
+// A TOML literal string, so a Windows path needs no escapes.
+let settings = `glossary = '${glossary}'\npin-missed-terms = true\n`;
 if (realModel) {
-  // So the app loads the model already for the check in step 2, not only
-  // once wdio.conf.ts writes the same file.
-  writeFileSync(path.join(configDir, 'settings.toml'), `model = "${process.env.DOLM_E2E_MODEL}"\n`);
+  // So the app loads the model already for the check in step 2.
+  settings = `model = "${process.env.DOLM_E2E_MODEL}"\n` + settings;
 } else {
   env.DOLM_ENGINE = 'mock';
   env.DOLM_MODELS_DIR = path.join(configDir, 'models');
 }
+writeFileSync(path.join(configDir, 'settings.toml'), settings);
 
 /// Run dolm-leakcheck; true when it found nothing.
 function check(args) {
@@ -142,6 +151,7 @@ const results = {
 
 console.log('\nleak suite:');
 console.log(`  translated:       ${seen?.translated ?? false} (socket samples: ${seen?.samples ?? 0})`);
+console.log(`  glossary used:    ${seen?.glossary ?? false}`);
 for (const [name, value] of Object.entries(results)) console.log(`  ${name.padEnd(16)}  ${value}`);
 if (!startup.clean) console.log(JSON.stringify(startup.report.unexpected, null, 2));
 if (seen?.unexpected.length) console.log(JSON.stringify(seen.unexpected, null, 2));
@@ -153,7 +163,7 @@ for (const hit of disk.report?.hits ?? []) {
 }
 rmSync(configDir, { recursive: true, force: true });
 
-const functional = run.code === 0 && seen?.translated === true;
+const functional = run.code === 0 && seen?.translated === true && seen?.glossary === true;
 let ok;
 if (drill) {
   const want = DRILLS[drill];
