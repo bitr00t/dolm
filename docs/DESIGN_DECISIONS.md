@@ -989,7 +989,16 @@ and the threat model says so.
 
 ### What the webview keeps, answered
 
-On Linux the leak suite found nothing from dolm in WebKitGTK's profile after
-a run, and the `localStorage` drill showed that it would have seen text
-there. The Windows run on the reference laptop answers the same for
-WebView2, and [`CHECKPOINT.md`](CHECKPOINT.md) has it.
+Phase 3 left this open. On Linux the leak suite found nothing from dolm in
+WebKitGTK's profile after a run, and the `localStorage` drill showed that
+it would have seen text there: WebKitGTK keeps it in SQLite, as UTF-16.
+
+WebView2 gives the same answer. After the run with the real model, no file
+in its profile held the marker. The drill's entry turned up in the log file
+of the profile's LevelDB database, `Local Storage\leveldb\000003.log`, in
+plain bytes. One thing differs from Linux: under WebDriver, `msedgedriver`
+starts WebView2 with a new profile in a temp folder, not the app's own. The
+scan covers temp, so the check holds, but the profile it looked at was
+brand new, never one with months of use behind it. Since dolm never
+calls the storage APIs, that shouldn't matter, and the threat model lists
+it anyway. [`CHECKPOINT.md`](CHECKPOINT.md) has the numbers.

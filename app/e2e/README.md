@@ -135,12 +135,13 @@ Two things to know about them:
 - Don't redirect the output of a drill run into a file under your home or
   temp directory. The log drill prints the marker, the file gets it, and the
   disk check finds it there too, which fails the run.
-- The webview drill writes into the app's real webview profile, since that's
-  the place it's meant to test. It leaves one `localStorage` entry with a
-  marker and some sample text in it. The app never reads it. Delete
-  `%LOCALAPPDATA%\io.github.bitr00t.dolm\EBWebView` (on Linux
-  `~/.local/share/io.github.bitr00t.dolm/localstorage`) to get rid of it;
-  the app makes a new one at the next start. Leave the rest of that
-  directory alone on Linux, since the models live there by default.
+- The webview drill leaves one `localStorage` entry with a marker and some
+  sample text in it. The app never reads it. On Linux it lands in the
+  app's real profile: delete `~/.local/share/io.github.bitr00t.dolm/localstorage`
+  to get rid of it, and leave the rest of that directory alone, since the
+  models live there by default. On Windows, `msedgedriver` gives WebView2 a
+  new profile in a temp folder for each session, so the entry ends up under
+  `%TEMP%\scoped_dir...\EBWebView`. Delete any `scoped_dir` folder that's
+  still there after the run.
 
 The drill files in the temp directory get deleted after the run.

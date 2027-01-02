@@ -147,25 +147,33 @@ and translation. After the run, `dolm-leakcheck scan` reads every file under
 the home and temp directories that changed since the run started, and looks
 for the marker as UTF-8 and UTF-16LE, ignoring case. On Windows that covers
 `%APPDATA%` and `%LOCALAPPDATA%`, and with it the WebView2 profile in
-`%LOCALAPPDATA%\io.github.bitr00t.dolm\EBWebView`. On Linux it covers
-`~/.config`, `~/.local/share` and `~/.cache`, where WebKitGTK keeps its
-profile.
+`%LOCALAPPDATA%\io.github.bitr00t.dolm\EBWebView`. Under WebDriver,
+`msedgedriver` gives WebView2 a new profile in a temp folder instead, and
+the scan covers that too. On Linux it covers `~/.config`, `~/.local/share`
+and `~/.cache`, where WebKitGTK keeps its profile.
 
 **Drills.** The `leak-drill` build writes the text to a temp file and, in the
 app, puts it into the webview's `localStorage`. The scan finds both. The
-second one is the real test of the webview: WebKitGTK keeps `localStorage`
-in an SQLite file as UTF-16, and the scan found it there.
+second one is the real test of the webview. WebKitGTK keeps `localStorage`
+in an SQLite file as UTF-16, and WebView2 wrote it to the log file of its
+LevelDB database in plain bytes. The scan found it in both.
 
 **Where it stops.**
 
 - Only files under home and temp. A file dolm wrote somewhere else (it has
   no reason to) wouldn't be looked at. Windows Error Reporting can put crash
   reports under `C:\ProgramData`, which isn't covered.
-- Only plain encodings. Compressed data hides the marker: Chromium's
-  `localStorage`, and so WebView2's, can end up in compressed LevelDB tables,
-  and the scan can't see into those. So the check shows that dolm doesn't
-  write to the webview's storage during the run. It doesn't show that the
-  profile could never hold text in a form the scan can't read.
+- Only plain encodings. Compressed data hides the marker. A fresh
+  `localStorage` write in WebView2 lands in LevelDB's log file, where the
+  drill showed the scan can read it, but LevelDB later compacts the log
+  into tables that can be compressed, and the scan can't see into those.
+  So the check shows that dolm doesn't write to the webview's storage
+  during the run. It doesn't show that the profile could never hold text in
+  a form the scan can't read.
+- On Windows, the run that translates checks a fresh WebView2 profile,
+  because that's what `msedgedriver` hands out, not the app's own profile
+  with its history. The run without WebDriver starts the app's own profile,
+  but there's no text in it yet.
 - Only files that are still there. A file written and deleted during the run
   is gone by the time of the scan, and its blocks may still be on the disk.
 - Only files whose time changed. Something that sets the time back on
@@ -328,7 +336,7 @@ this machine. That still depends on the machine.
 | --- | --- | --- |
 | Dependency bans and the socket lint, with drills | yes | |
 | Compile-fail suite | yes | with `cargo test` |
-| Zeroizing, debug and release | yes | debug, with `cargo test` |
+| Zeroizing, debug and release | yes | release, with `cargo test --release` |
 | CLI leak test and its drills | mock engine, with strace | mock engine |
 | App leak suite | mock engine | real model |
 | App leak drills | mock engine | mock engine |
