@@ -34,7 +34,7 @@ use anyhow::{Context, Result, bail};
 use dolm_core::{Lang, LangPair, SecretText};
 use dolm_engine::{CancelToken, Engine, EngineError, Finish, MockEngine, Request};
 use dolm_models::verify::sha256_hex;
-use dolm_segment::{Format, Issue};
+use dolm_segment::{Format, Issue, Options};
 use serde::{Deserialize, Serialize};
 
 use crate::pipeline::PipelineArgs;
@@ -123,11 +123,14 @@ struct Hypothesis {
     #[serde(default)]
     vram_bytes: Option<u64>,
     /// Pipeline modes only: the chunks the segment's text went out in, the
-    /// ones that needed a second pass, and the names of its flags.
+    /// ones that needed a second pass, the units that ran again with
+    /// glossary terms pinned, and the names of its flags.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     chunks: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     retries: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pinned: Option<usize>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     flags: Vec<String>,
 }
@@ -181,6 +184,18 @@ struct PipelineRecord {
     chunking: String,
     context_tokens: u32,
     placeholders: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    glossary: Option<GlossaryRecord>,
+    pin_missed: bool,
+}
+
+#[derive(Serialize)]
+struct GlossaryRecord {
+    file: String,
+    sha256: String,
+    entries: usize,
+    /// Whether the model got the terms in its prompt, or only the check ran.
+    in_prompt: bool,
 }
 
 #[derive(Serialize)]
@@ -260,6 +275,13 @@ pub fn run(manifest: &Path, models_dir: &Path, args: Args) -> Result<ExitCode> {
         todo.iter().map(|s| vec![*s]).collect()
     };
 
+    let options = args.pipeline_args.options(Format::Plain)?;
+    let glossary_bytes = match &args.pipeline_args.glossary {
+        Some(path) => {
+            Some(std::fs::read(path).with_context(|| format!("reading {}", path.display()))?)
+        }
+        None => None,
+    };
     let (mut engine, model, load, vram_baseline) = load_engine(manifest, models_dir, &args)?;
     eprintln!(
         "{}: {} segments, {} already done",
@@ -276,7 +298,7 @@ pub fn run(manifest: &Path, models_dir: &Path, args: Args) -> Result<ExitCode> {
     let started = Instant::now();
     for (n, group) in groups.iter().enumerate() {
         let hyps = if pipeline {
-            translate_group(engine.as_mut(), pair, group, &args.pipeline_args)?
+            translate_group(engine.as_mut(), pair, group, &options)?
         } else {
             vec![translate(
                 engine.as_mut(),
@@ -341,6 +363,21 @@ pub fn run(manifest: &Path, models_dir: &Path, args: Args) -> Result<ExitCode> {
                 context_tokens: args.pipeline_args.context_tokens,
                 placeholders: dolm_segment::mask::Style::from(args.pipeline_args.placeholders)
                     .name(),
+                glossary: options.glossary.as_ref().map(|g| GlossaryRecord {
+                    file: args
+                        .pipeline_args
+                        .glossary
+                        .as_ref()
+                        .map(|p| p.display().to_string())
+                        .unwrap_or_default(),
+                    sha256: glossary_bytes
+                        .as_deref()
+                        .map(sha256_hex)
+                        .unwrap_or_default(),
+                    entries: g.len(),
+                    in_prompt: engine.takes_terms(),
+                }),
+                pin_missed: args.pipeline_args.pin_missed,
             }),
         },
         load,
@@ -409,10 +446,10 @@ fn translate(
 ) -> Result<Hypothesis> {
     let text = SecretText::new(segment.source.clone());
     let request = Request {
-        terms: &[],
         pair,
         text: &text,
         context: None,
+        terms: &[],
         max_new_tokens: args.max_tokens,
         cancel: CancelToken::new(),
     };
@@ -447,6 +484,7 @@ fn translate(
                 vram_bytes: None,
                 chunks: None,
                 retries: None,
+                pinned: None,
                 flags: Vec::new(),
             });
         }
@@ -472,6 +510,7 @@ fn translate(
         vram_bytes,
         chunks: None,
         retries: None,
+        pinned: None,
         flags: Vec::new(),
     })
 }
@@ -489,7 +528,7 @@ fn translate_group(
     engine: &mut dyn Engine,
     pair: LangPair,
     group: &[&Segment],
-    args: &PipelineArgs,
+    options: &Options,
 ) -> Result<Vec<Hypothesis>> {
     let mut joined = String::new();
     let mut ranges = Vec::with_capacity(group.len());
@@ -502,12 +541,11 @@ fn translate_group(
         ranges.push(start..joined.len());
     }
     let source = SecretText::new(joined);
-    let options = args.options(Format::Plain);
     let doc = dolm_segment::translate(
         engine,
         pair,
         &source,
-        &options,
+        options,
         &CancelToken::new(),
         &mut |_| {},
     )
@@ -552,6 +590,7 @@ fn translate_group(
             vram_bytes: None,
             chunks: Some(units.iter().map(|u| u.chunks).sum()),
             retries: Some(units.iter().map(|u| u.retries).sum()),
+            pinned: Some(units.iter().filter(|u| u.pinned).count()),
             flags: flags.iter().map(|i| i.name().to_owned()).collect(),
         });
     }
@@ -709,6 +748,7 @@ mod tests {
             vram_bytes: None,
             chunks: None,
             retries: None,
+            pinned: None,
             flags: Vec::new(),
         }
     }

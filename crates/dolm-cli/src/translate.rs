@@ -61,11 +61,22 @@ pub fn run(manifest: &Path, models_dir: &Path, args: Args) -> Result<ExitCode> {
         Some(FormatArg::Markdown) => Format::Markdown,
         None => format_from_name(args.input.as_deref()),
     };
-    let options = args.pipeline.options(format);
+    let options = args.pipeline.options(format)?;
 
     let mut engine = load_engine(manifest, models_dir, &args)?;
     if args.stats {
         eprintln!("engine:           {}", engine.name());
+        if let Some(g) = &options.glossary {
+            eprintln!(
+                "glossary:         {} entries, {}",
+                g.len(),
+                if engine.takes_terms() {
+                    "in the prompt and checked"
+                } else {
+                    "checked only; this model has no prompt for terms"
+                }
+            );
+        }
     }
 
     let mut stdout = std::io::stdout().lock();
@@ -107,11 +118,12 @@ pub fn run(manifest: &Path, models_dir: &Path, args: Args) -> Result<ExitCode> {
     if args.stats {
         print_stats(&doc.totals);
     }
+    let glossary = options.glossary.as_deref();
     for flag in &doc.flags {
-        eprintln!("warning: {}", describe(flag, text.expose()));
+        eprintln!("warning: {}", describe(flag, text.expose(), glossary));
     }
     if let Some(path) = &args.report {
-        let report = Report::new(&doc, text.expose(), engine.name());
+        let report = Report::new(&doc, text.expose(), engine.name(), glossary);
         std::fs::write(path, serde_json::to_string_pretty(&report)? + "\n")
             .with_context(|| format!("writing {}", path.display()))?;
     }
@@ -131,6 +143,7 @@ struct Report<'a> {
     units: usize,
     chunks: usize,
     retries: usize,
+    pinned: usize,
     chunk_limit: usize,
     prompt_tokens: u64,
     generated_tokens: u64,
@@ -146,10 +159,18 @@ struct Report<'a> {
 struct FlagRecord {
     line: usize,
     issue: &'static str,
+    /// For a term flag, the entry's line in the glossary file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    glossary_line: Option<usize>,
 }
 
 impl<'a> Report<'a> {
-    fn new(doc: &dolm_segment::Document, source: &str, engine: &'a str) -> Self {
+    fn new(
+        doc: &dolm_segment::Document,
+        source: &str,
+        engine: &'a str,
+        glossary: Option<&dolm_glossary::Glossary>,
+    ) -> Self {
         let t = &doc.totals;
         Self {
             engine,
@@ -163,6 +184,7 @@ impl<'a> Report<'a> {
             units: t.units,
             chunks: t.chunks,
             retries: t.retries,
+            pinned: t.pinned,
             chunk_limit: t.chunk_limit,
             prompt_tokens: t.prompt_tokens,
             generated_tokens: t.generated_tokens,
@@ -177,6 +199,11 @@ impl<'a> Report<'a> {
                 .map(|f| FlagRecord {
                     line: f.line(source),
                     issue: f.issue.name(),
+                    glossary_line: f
+                        .issue
+                        .entry()
+                        .and_then(|e| glossary?.entry(e))
+                        .map(dolm_glossary::Entry::line),
                 })
                 .collect(),
         }
@@ -261,6 +288,17 @@ fn print_stats(t: &Totals) {
         "units:            {} in {} chunks, {} retried, at most {} tokens a chunk",
         t.units, t.chunks, t.retries, t.chunk_limit
     );
+    if t.pinned > 0 {
+        eprintln!(
+            "pinned:           {} {} again with glossary terms pinned",
+            t.pinned,
+            if t.pinned == 1 {
+                "unit ran"
+            } else {
+                "units ran"
+            }
+        );
+    }
     eprintln!("context setup:    {:.0} ms", t.context_ms);
     eprintln!(
         "prompt:           {} tokens in {:.0} ms ({})",

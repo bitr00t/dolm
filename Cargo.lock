@@ -820,6 +820,7 @@ dependencies = [
  "clap",
  "dolm-core",
  "dolm-engine",
+ "dolm-glossary",
  "dolm-leakcheck",
  "dolm-models",
  "dolm-segment",

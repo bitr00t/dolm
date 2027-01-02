@@ -23,6 +23,7 @@ anyhow = "1.0.105"
 clap = { version = "4.6.10", features = ["derive", "env"] }
 dolm-core.workspace = true
 dolm-engine.workspace = true
+dolm-glossary.workspace = true
 dolm-models.workspace = true
 dolm-segment.workspace = true
 serde = { version = "1.0.230", features = ["derive"] }

@@ -504,3 +504,132 @@ fn pins_imports_and_runs_the_tiny_model() {
     assert_eq!(run["load"]["layers"], 2);
     assert_eq!(run["totals"]["segments"], 3);
 }
+
+const GLOSSARY: &str =
+    "de;en;note\n# house style\nMieter;tenant\nKaution;security deposit;not just deposit\n";
+
+#[test]
+fn glossary_terms_get_checked_and_pinned() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("terms.csv"), GLOSSARY).unwrap();
+    let args = [
+        "translate",
+        "-m",
+        "mock",
+        "--from",
+        "de",
+        "--to",
+        "en",
+        "--glossary",
+        "terms.csv",
+    ];
+    let text = "der mieter zahlt.\n\ndie kaution auch.\n";
+    // The mock can't take terms, so both paragraphs miss theirs. The
+    // warnings point into the glossary without quoting it.
+    dolm(dir.path())
+        .args(args)
+        .arg("--stats")
+        .write_stdin(text)
+        .assert()
+        .success()
+        .stdout("[de->en] DER MIETER ZAHLT.\n\n[de->en] DIE KAUTION AUCH.\n")
+        .stderr(predicate::str::contains(
+            "glossary:         2 entries, checked only",
+        ))
+        .stderr(predicate::str::contains(
+            "warning: line 1: the glossary term from line 3 of the glossary is missing",
+        ))
+        .stderr(predicate::str::contains(
+            "warning: line 3: the glossary term from line 4 of the glossary is missing",
+        ))
+        .stderr(predicate::str::contains("tenant").not());
+    // Pinned, the terms come back whatever the model does.
+    dolm(dir.path())
+        .args(args)
+        .args(["--pin-missed", "--stats"])
+        .write_stdin(text)
+        .assert()
+        .success()
+        .stdout("[de->en] DER tenant ZAHLT.\n\n[de->en] DIE security deposit AUCH.\n")
+        .stderr(predicate::str::contains("pinned:           2 units"))
+        .stderr(predicate::str::contains("warning").not());
+}
+
+#[test]
+fn pinning_needs_a_glossary() {
+    let dir = tempfile::tempdir().unwrap();
+    dolm(dir.path())
+        .args([
+            "translate",
+            "-m",
+            "mock",
+            "--from",
+            "de",
+            "--to",
+            "en",
+            "--pin-missed",
+        ])
+        .write_stdin("hallo")
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("--glossary"));
+}
+
+#[test]
+fn glossary_check_counts_without_printing_terms() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("terms.csv"),
+        "de,en\nMieter|Mieterin,tenant\nKaution,\n",
+    )
+    .unwrap();
+    dolm(dir.path())
+        .args(["glossary", "check", "terms.csv"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("entries:  1"))
+        .stdout(predicate::str::contains("skipped:  1"))
+        .stdout(predicate::str::contains(
+            "de:       2 terms, 1 entries with more than one",
+        ))
+        .stdout(predicate::str::contains("Mieter").not());
+    std::fs::write(dir.path().join("bad.csv"), "source,target\nMiete,rent\n").unwrap();
+    dolm(dir.path())
+        .args(["glossary", "check", "bad.csv"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("named `de` and `en`"));
+}
+
+#[test]
+fn bench_records_the_glossary_and_its_flags() {
+    let dir = tempfile::tempdir().unwrap();
+    testset(dir.path());
+    std::fs::write(dir.path().join("terms.csv"), "de,en\nmorgen,tomorrow\n").unwrap();
+    bench(dir.path(), &["--pipeline", "--glossary", "terms.csv"])
+        .assert()
+        .success();
+    let hyps = lines(&dir.path().join("run/hypotheses.jsonl"));
+    assert_eq!(hyps[0]["flags"], serde_json::json!(["term-missing"]));
+    assert_eq!(hyps[0]["pinned"], 0);
+    let run: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.path().join("run/run.json")).unwrap())
+            .unwrap();
+    let pipeline = &run["config"]["pipeline"];
+    assert_eq!(pipeline["glossary"]["entries"], 1);
+    assert_eq!(pipeline["glossary"]["in_prompt"], false);
+    assert_eq!(pipeline["glossary"]["sha256"].as_str().unwrap().len(), 64);
+    assert_eq!(pipeline["pin_missed"], false);
+
+    std::fs::remove_dir_all(dir.path().join("run")).unwrap();
+    bench(
+        dir.path(),
+        &["--pipeline", "--glossary", "terms.csv", "--pin-missed"],
+    )
+    .assert()
+    .success();
+    let hyps = lines(&dir.path().join("run/hypotheses.jsonl"));
+    assert_eq!(hyps[0]["hypothesis"], "[de->en] GUTEN tomorrow");
+    assert_eq!(hyps[0]["pinned"], 1);
+    assert!(hyps[0].get("flags").is_none(), "no flags left");
+}

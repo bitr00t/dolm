@@ -1,12 +1,13 @@
 //! `dolm`, the command line.
 //!
 //! It translates a text with a verified model, manages the models directory,
-//! and benchmarks a model on a test set for the evaluation lab. The desktop
-//! app arrives in Phase 3 and uses the same crates underneath.
+//! checks glossaries, and benchmarks a model on a test set for the
+//! evaluation lab. The desktop app uses the same crates underneath.
 
 mod bench;
 #[cfg(feature = "leak-drill")]
 mod drill;
+mod glossary;
 #[cfg(feature = "llama")]
 mod load;
 mod models;
@@ -51,6 +52,9 @@ enum Command {
     Models(models::Command),
     /// Translate a test set and record the output and the timings.
     Bench(bench::Args),
+    /// Check a glossary file.
+    #[command(subcommand)]
+    Glossary(glossary::Command),
 }
 
 fn main() -> ExitCode {
@@ -59,6 +63,7 @@ fn main() -> ExitCode {
         Command::Translate(args) => translate::run(&cli.manifest, &cli.models_dir, args),
         Command::Models(cmd) => models::run(&cli.manifest, &cli.models_dir, cmd),
         Command::Bench(args) => bench::run(&cli.manifest, &cli.models_dir, args),
+        Command::Glossary(cmd) => glossary::run(cmd),
     };
     match result {
         Ok(code) => code,
